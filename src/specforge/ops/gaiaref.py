@@ -24,6 +24,13 @@ coefficients): for DR3, from ``gaiadr3.xp_continuous_mean_spectrum`` into
 repository into ``xp_continuous_dr4.parquet`` via HEALPix-indexed HTTP Range
 requests. They are the references of the flux calibration
 (:mod:`specforge.ops.fluxcal`).
+
+The queries go to the TAP service of ARI Heidelberg (``TAP``). When it fails
+four times, the run continues without it. For DR4 the sources of each field
+then come from the Gaia DR4 bulk files of ESA (:func:`cdn_cone`): the ESA
+archive cuts a synchronous result at 50,000 rows without an error, and a field
+can have more sources than that. The other queries, with shorter results, go
+to the ESA archive (``ESA_TAP``).
 """
 
 import csv
@@ -42,6 +49,11 @@ from .archive import night_of_mjd
 
 PRODUCT = re.compile(r"^(?P<spec>[A-Z]+)_GREEN_(?P<frame>\w+)_fibers\.fits$")
 TAP = "https://gaia.ari.uni-heidelberg.de/tap/sync"
+ESA_TAP = "https://gea.esac.esa.int/tap-server/tap/sync"  # the fallback of TAP for queries with short results
+ESA_ROWS = 50_000  # the ESA archive cuts a synchronous result at this many rows, without an error
+MAXREC = 3_000_000  # rows of one query; a result with this many rows can be cut
+DR4_SOURCE_CDN = "https://cdn.gea.esac.esa.int/Gaia/gdr4/GaiaSource/"
+_DOWN = set()  # TAP services that failed every attempt in this run: the next queries skip them
 DR4_XP_CDN = "https://cdn.gea.esac.esa.int/Gaia/gdr4/Spectroscopy/XpContinuousMeanSpectrum/"
 XP_COLUMNS = ", ".join(
     ["source_id"]
@@ -157,23 +169,173 @@ def collect_targets(directories):
     return rows, fields
 
 
-def tap_sync(query, tap=TAP, fmt="csv", tries=4):
-    """Run one ADQL query on a TAP service and return the response (bytes)."""
-    data = urllib.parse.urlencode(
-        dict(REQUEST="doQuery", LANG="ADQL", FORMAT=fmt, MAXREC=3000000, QUERY=query)
-    ).encode()
-    for attempt in range(tries):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(tap, data=data), timeout=1200) as r:
-                blob = r.read()
-            if b'name="QUERY_STATUS" value="ERROR"' in blob[:3000] or blob[:15].lower().startswith(b"<!doctype html"):
-                raise RuntimeError("the TAP service refused the query: " + blob[:600].decode(errors="replace"))
-            return blob
-        except OSError as e:
-            if attempt == tries - 1:
-                raise
-            print(f"  query failed ({e}); new attempt", flush=True)
-            time.sleep(20)
+def _checked(blob, fmt, limit=MAXREC):
+    """Return ``blob``, the result of a query, or raise if the service refused the query or cut the result."""
+    if b'name="QUERY_STATUS" value="ERROR"' in blob[:3000] or blob[:15].lower().startswith(b"<!doctype html"):
+        raise RuntimeError("the TAP service refused the query: " + blob[:600].decode(errors="replace"))
+    if b'name="QUERY_STATUS" value="OVERFLOW"' in blob or (fmt == "csv" and blob.count(b"\n") > limit):
+        raise RuntimeError(f"the result of the query has {limit} rows or more and can be cut")
+    return blob
+
+
+def _post(query, tap, fmt, limit):
+    data = urllib.parse.urlencode(dict(REQUEST="doQuery", LANG="ADQL", FORMAT=fmt, MAXREC=limit, QUERY=query)).encode()
+    with urllib.request.urlopen(urllib.request.Request(tap, data=data), timeout=1200) as r:
+        return _checked(r.read(), fmt, limit)
+
+
+def tap_sync(query, tap=TAP, fmt="csv", tries=4, fallback=None):
+    """Run one ADQL query on a TAP service and return the response (bytes).
+
+    With ``fallback`` (the URL of another TAP service), a query that fails ``tries`` times goes to
+    ``fallback``, and so do the next queries to ``tap`` in this run. Its result must have fewer than
+    ``ESA_ROWS`` rows.
+    """
+    if fallback is None or tap not in _DOWN:
+        for attempt in range(tries):
+            try:
+                return _post(query, tap, fmt, MAXREC)
+            except OSError as e:
+                if attempt < tries - 1:
+                    print(f"  query failed ({e}); new attempt", flush=True)
+                    time.sleep(20)
+                elif fallback is None:
+                    raise
+                else:
+                    print(f"  query failed ({e}); this query and the next ones go to {fallback}", flush=True)
+                    _DOWN.add(tap)
+    return _post(query, fallback, fmt, ESA_ROWS)
+
+
+def _spread_bits(v):
+    out = np.zeros_like(v)
+    for b in range(12):
+        out |= ((v >> b) & 1) << (2 * b)
+    return out
+
+
+def hp12(ra, dec):
+    """The nested HEALPix index at level 12 (nside 4096) of positions in degrees: ``source_id >> 35`` of Gaia."""
+    nside = 4096
+    ra, dec = np.atleast_1d(np.asarray(ra, float)), np.atleast_1d(np.asarray(dec, float))
+    z = np.sin(np.radians(dec))
+    za = np.abs(z)
+    tt = np.mod(np.radians(ra), 2 * np.pi) / (np.pi / 2)  # in [0, 4)
+    face, ix, iy = (np.zeros(len(z), np.int64) for _ in range(3))
+    eq = za <= 2 / 3
+    t1, t2 = nside * (0.5 + tt[eq]), nside * z[eq] * 0.75
+    jp, jm = (t1 - t2).astype(np.int64), (t1 + t2).astype(np.int64)  # ascending and descending edge lines
+    ifp, ifm = jp // nside, jm // nside
+    face[eq] = np.where(ifp == ifm, ifp | 4, np.where(ifp < ifm, ifp, ifm + 8))
+    ix[eq] = jm & (nside - 1)
+    iy[eq] = nside - (jp & (nside - 1)) - 1
+    po = ~eq
+    ntt = np.minimum(tt[po].astype(np.int64), 3)
+    tp = tt[po] - ntt
+    tmp = nside * np.sqrt(3 * (1 - za[po]))
+    jp = np.minimum((tp * tmp).astype(np.int64), nside - 1)
+    jm = np.minimum(((1 - tp) * tmp).astype(np.int64), nside - 1)
+    north = z[po] >= 0
+    face[po] = np.where(north, ntt, ntt + 8)
+    ix[po] = np.where(north, nside - jm - 1, jp)
+    iy[po] = np.where(north, nside - jp - 1, jm)
+    return face * nside * nside + _spread_bits(ix) + (_spread_bits(iy) << 1)
+
+
+def _cone_grid(ra0, dec0, radius, step):
+    """Positions (degrees) on a grid of ``step`` degrees in the tangent plane, within ``radius`` of (ra0, dec0)."""
+    n = int(np.ceil(radius / step))
+    x, y = np.meshgrid(np.arange(-n, n + 1) * step, np.arange(-n, n + 1) * step)
+    keep = np.hypot(x, y) <= radius
+    x, y = np.radians(x[keep]), np.radians(y[keep])
+    d0 = np.radians(dec0)
+    rho = np.hypot(x, y)
+    c = np.arctan(rho)
+    safe = np.where(rho > 0, rho, 1.0)
+    dec = np.arcsin(np.cos(c) * np.sin(d0) + np.where(rho > 0, y * np.sin(c) * np.cos(d0) / safe, 0.0))
+    ra = np.radians(ra0) + np.arctan2(x * np.sin(c), rho * np.cos(d0) * np.cos(c) - y * np.sin(d0) * np.sin(c))
+    return np.degrees(ra) % 360, np.degrees(dec)
+
+
+_SOURCE_FILES = {}
+
+
+def _source_files(cdn):
+    """``{region: [(relative path, size), ...]}`` of the bulk files of ``cdn``, from its ``_data_file_sizes.txt``."""
+    if cdn not in _SOURCE_FILES:
+        with urllib.request.urlopen(cdn + "_data_file_sizes.txt", timeout=60) as r:
+            lines = r.read().decode().splitlines()
+        regions = {}
+        for line in lines:
+            rel, size = line.split()
+            m = re.search(r"region=([0-9A-B]+)/", rel)
+            if m:
+                regions.setdefault(m.group(1), []).append((rel.lstrip("./"), int(size)))
+        _SOURCE_FILES[cdn] = regions
+    return _SOURCE_FILES[cdn]
+
+
+def _csv_value(value, kind):
+    """A value as the TAP service writes it into CSV: empty when null, booleans as 0 and 1."""
+    import pyarrow as pa
+
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return str(int(value))
+    if pa.types.is_float32(kind):
+        return str(np.float32(value))
+    return str(value)
+
+
+def cdn_cone(ra0, dec0, radius=RADIUS_DEG, cdn=DR4_SOURCE_CDN, workers=8):
+    """The Gaia DR4 sources with G < 19 within ``radius`` degrees of (ra0, dec0), from the bulk files of ESA.
+
+    Return CSV text with the columns of ``DR4_COLUMNS``, as the cone query of :func:`gaia_sources`.
+    The files hold the sources of one HEALPix region, sorted by ``source_id``; only the files with
+    a source in a level-12 pixel of the cone are read.
+    """
+    import pyarrow.parquet as pq
+
+    regions = _source_files(cdn)
+    names = set(regions)
+    pixels = np.unique(hp12(*_cone_grid(ra0, dec0, radius + 0.02, 0.004)))
+    hit = {_sid_to_region(int(p) << 35, names) for p in pixels} - {None}
+    columns = [c.strip() for c in DR4_COLUMNS.split(",")]
+    d0, r0 = np.radians(dec0), np.radians(ra0)
+
+    def read(rel, size):
+        pf = pq.ParquetFile(_HttpRangeFile(cdn + rel, size))
+        sid = pf.schema_arrow.get_field_index("source_id")
+        tables = []
+        for g in range(pf.num_row_groups):
+            stats = pf.metadata.row_group(g).column(sid).statistics
+            lo = np.searchsorted(pixels, int(stats.min) >> 35, side="left")
+            hi = np.searchsorted(pixels, int(stats.max) >> 35, side="right")
+            if hi <= lo:  # no pixel of the cone in this row group
+                continue
+            t = pf.read_row_group(g, columns=columns)
+            gmag = t["phot_g_mean_mag"].to_numpy(zero_copy_only=False).astype(float)
+            ra, dec = (np.radians(t[k].to_numpy(zero_copy_only=False).astype(float)) for k in ("ra", "dec"))
+            cos_sep = np.sin(d0) * np.sin(dec) + np.cos(d0) * np.cos(dec) * np.cos(ra - r0)
+            keep = (gmag < 19) & (cos_sep >= np.cos(np.radians(radius)))
+            if keep.any():
+                tables.append(t.filter(keep))
+        return tables
+
+    tables = []
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        jobs = [ex.submit(read, rel, size) for region in sorted(hit) for rel, size in regions[region]]
+        for job in as_completed(jobs):
+            tables.extend(job.result())
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(columns)
+    for t in tables:
+        kinds = [t.schema.field(c).type for c in columns]
+        for row in zip(*(t[c].to_pylist() for c in columns)):
+            writer.writerow([_csv_value(v, k) for v, k in zip(row, kinds)])
+    return out.getvalue()
 
 
 def gaia_sources(fields, path, tap=TAP, release="dr3"):
@@ -186,11 +348,20 @@ def gaia_sources(fields, path, tap=TAP, release="dr3"):
         table = f"gaia{release}.gaia_source"
         seen, header, lines = set(), None, []
         for i, (ra, dec) in enumerate(sorted(fields)):
-            text = tap_sync(
-                f"SELECT {cols} FROM {table} WHERE phot_g_mean_mag < 19 AND "
-                f"1=CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', {ra:.4f}, {dec:.4f}, {RADIUS_DEG}))",
-                tap,
-            ).decode()
+            query = (f"SELECT {cols} FROM {table} WHERE phot_g_mean_mag < 19 AND "
+                     f"1=CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', {ra:.4f}, {dec:.4f}, {RADIUS_DEG}))")
+            if release != "dr4" or tap != TAP:
+                text = tap_sync(query, tap).decode()
+            elif TAP in _DOWN:
+                text = cdn_cone(ra, dec)
+            else:
+                try:
+                    text = tap_sync(query, tap).decode()
+                except OSError as e:
+                    print(f"  {e}: the sources of this field and the next ones come from the ESA bulk files",
+                          flush=True)
+                    _DOWN.add(TAP)
+                    text = cdn_cone(ra, dec)
             rows = text.splitlines()
             header = rows[0]
             new = [r for r in rows[1:] if r.split(",", 1)[0] not in seen]
@@ -211,7 +382,7 @@ def fetch_dr4_flags(source_ids, tap=TAP, chunk=2000):
         part = ", ".join(str(i) for i in ids[start : start + chunk])
         text = tap_sync(
             f"SELECT source_id, has_xp, non_single_star FROM gaiadr4.all_source_flags WHERE source_id IN ({part})",
-            tap,
+            tap, fallback=ESA_TAP if tap == TAP else None,
         ).decode()
         for row in csv.DictReader(text.splitlines()):
             flags[int(row["source_id"])] = row
@@ -266,7 +437,7 @@ def download_xp(source_ids, out_dir, tap=TAP, chunk=500):
             continue
         ids = ", ".join(str(i) for i in source_ids[start : start + chunk])
         blob = tap_sync(f"SELECT {XP_COLUMNS} FROM gaiadr3.xp_continuous_mean_spectrum WHERE source_id IN ({ids})",
-                        tap, fmt="votable")
+                        tap, fmt="votable", fallback=ESA_TAP if tap == TAP else None)
         table = parse_single_table(io.BytesIO(blob)).to_table()
         table.write(path, format="ascii.ecsv")
         print(f"XP spectra {start + 1} to {min(start + chunk, len(source_ids))}: {len(table)} rows", flush=True)

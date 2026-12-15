@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Gaia reference without the Heidelberg service
+* **`gaia-reference` no longer stops when the Gaia TAP service of ARI
+  Heidelberg fails** (HTTP 500 from 2026-12-11). After four failed attempts,
+  the DR4 sources of each field come from the Gaia DR4 bulk files of ESA
+  (`gaiaref.cdn_cone`: the files of the level-12 HEALPix pixels of the cone,
+  read by HTTP range requests, as the DR4 XP spectra already were), and the
+  DR4 flags and DR3 XP spectra from the ESA archive. The ESA archive is not
+  used for the cones: it cuts a synchronous result at 50,000 rows without an
+  error, a field can have 600,000 sources, and an anonymous asynchronous job
+  stops after 60 s.
+* **A result that a TAP service can have cut raises an error** instead of
+  being used.
+
 ### Public repository
 * **The repository and the walkthrough are public.** The Pages workflow
   publishes `docs/showcase` as it is.

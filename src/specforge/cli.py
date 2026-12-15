@@ -120,7 +120,8 @@ def main(argv=None):
     g.add_argument("--out", required=True, help="directory of the Gaia tables")
     g.add_argument("--xp", action="store_true", help="also download the continuous XP spectra (flux calibration)")
     g.add_argument("--release", default="dr4", choices=("dr3", "dr4"), help="Gaia data release (default: dr4)")
-    g.add_argument("--tap", default=None, help="synchronous TAP endpoint with the Gaia tables")
+    g.add_argument("--tap", default=None, help="synchronous TAP endpoint with the Gaia tables "
+                   "(default: ARI Heidelberg, with ESA as the fallback)")
 
     fc = sub.add_parser("flux-calibrate", help="sensitivity functions against Gaia XP spectra, tested star by star")
     fc.add_argument("products_dirs", nargs="+", metavar="PRODUCTS_DIR", help="output directories of reduce-fiber")
