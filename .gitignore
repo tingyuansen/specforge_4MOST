@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.DS_Store
+.vscode/
+.idea/
+*.swp
+.venv/
+.claude/
+
+# Raw frames, reductions and local data never go into the repository.
+/data/
+/reduced/
+/output/
+*.fits
+*.fits.fz

@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use specforge, please cite it as below."
+title: "specforge: independent reduction of 4MOST raw frames to Level 1 spectra"
+authors:
+  - family-names: Ting
+    given-names: Yuan-Sen
+    affiliation: The Ohio State University
+version: 0.2.0
+license: BSD-3-Clause
+repository-code: https://github.com/tingyuansen/specforge_4MOST
+url: https://tingyuansen.github.io/specforge_4MOST/
+keywords:
+  - astronomy
+  - spectroscopy
+  - data reduction
+  - 4MOST

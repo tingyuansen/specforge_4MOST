@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>specforge for 4MOST: the reduction step by step</title>
+<meta name="description" content="The specforge reduction of public 4MOST raw frames, step by step on one exposure, and its targets. An independent reduction, not the official 4MOST consortium pipeline.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23121212'/%3E%3Cpath d='M2 10h3l1.5-6 2 9 1.5-5 1 2h3' fill='none' stroke='%23e8b04a' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@400..800&family=Roboto:ital,wght@0,300..700;1,400&display=swap">
+<link rel="stylesheet" href="showcase.css?v=3">
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+</head>
+<body>
+<!--
+  Every number and image comes from data/*.json and img/*.png, which scripts/build_showcase.py writes from the raw
+  frames, the products of one reduction and the result files of the measurement tools. Text values appear as
+  {file.key}; the page fills them in. An element with data-if="file.key" stays only if that value is not empty;
+  data-ifnot is the reverse.
+-->
+<div class="progress" aria-hidden="true"><div class="progress-bar"></div></div>
+<nav class="topbar" aria-label="Pipeline steps">
+  <a class="topbar-brand" href="#top">specforge &middot; 4MOST</a>
+  <div class="topbar-nav">
+    <a class="nav-pill" href="#c01" data-target="s01">1 Raw</a>
+    <a class="nav-pill" href="#c02" data-target="s02">2 Traces</a>
+    <a class="nav-pill" href="#c03" data-target="s03">3 Bkg</a>
+    <a class="nav-pill" href="#c04" data-target="s04">4 Extract</a>
+    <a class="nav-pill" href="#c05" data-target="s05">5 ID</a>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a class="nav-pill" href="#c06" data-target="s06">6 Wave</a>
+    <a class="nav-pill" href="#c07" data-target="s07">7 Halo/CR</a>
+    <a class="nav-pill" href="#c08" data-target="s08">8 Sky</a>
+    <a class="nav-pill" href="#c09" data-target="s09">9 Drift</a>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a class="nav-pill" href="#c10" data-target="s11">10 Flux</a>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a class="nav-pill" href="#c11" data-target="s10">11 Science</a>
+    <a class="nav-pill" href="#c12" data-target="s12">12 Scorecard</a>
+  </div>
+  <button class="theme-toggle" type="button" aria-label="Switch between light and dark mode">
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="currentColor"/></svg>
+  </button>
+</nav>
+
+<header class="hero" id="top">
+  <p class="kicker">specforge &middot; 4MOST</p>
+  <h1>From raw pixels to calibrated spectra</h1>
+  <p class="dek">One public 4MOST exposure followed through the full <code>specforge</code> L1 pipeline: detector prep,
+    simultaneous extraction, Fabry-Perot wavelengths, sky subtraction, Gaia XP flux calibration, and a four-night
+    scorecard.</p>
+  <p class="byline">{meta.spectrograph}, {meta.date} {meta.ut} UT ({meta.exptime} s), ESO program {meta.program}
+    &middot; specforge {meta.version} &middot; Yuan-Sen Ting, The Ohio State University.</p>
+  <p class="byline notice">Independent reduction using public ESO archive data only, not the official 4MOST consortium pipeline.
+    All products are provisional.</p>
+</header>
+<figure class="hero-figure" aria-label="A part of the example exposure: fibers as horizontal stripes, sky lines as vertical lines">
+  <div class="hero-image"></div>
+  <figcaption>Section of the {meta.arm} arm of the example exposure: each horizontal stripe is one fiber spectrum;
+    vertical lines are night-sky emission; dark horizontal bands separate the 29-fiber slitlets.</figcaption>
+</figure>
+
+<section class="prose intro">
+  <div class="stats-strip" aria-label="Four-night validation headline">
+    <div class="stat-card">
+      <div class="stat-val good">{s12.n_met} / {s12.n_rows} met</div>
+      <div class="stat-lbl">Targets across {s12.n_exposures} exposures ({s12.n_arms} arms)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val">{s12.gaia_hr} km/s</div>
+      <div class="stat-lbl">HRS RV zero point vs. Gaia DR4</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val">{s12.flux}% rms</div>
+      <div class="stat-lbl">BP&minus;RP color vs. Gaia XP (LRS)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val">{s12.valid}%</div>
+      <div class="stat-lbl">Valid target fibers (arm medians)</div>
+    </div>
+  </div>
+
+  <p>4MOST feeds three three-arm spectrographs at VISTA: two low-resolution units (LRS-A and LRS-B, R &asymp;
+    {meta.resolution}, {meta.wave_lo}&ndash;{meta.wave_hi} &Aring;) and one high-resolution unit (HRS, R &asymp;
+    20,000). The walkthrough below traces a single {meta.exptime_min}-minute {meta.spectrograph} exposure from the night
+    of {meta.night} ({meta.n_object} science targets, {meta.n_sky} sky fibers, {meta.n_simcal} simultaneous calibration
+    fibers across {meta.n_slit} slit slots). Single-arm views use the {meta.arm} arm ({meta.arm_lo}&ndash;{meta.arm_hi}
+    &Aring;). Every figure puts wavelength (detector row) increasing to the right and slit column vertical; counts use
+    <span class="k k-hl">dark-to-bright</span> ramps and overlays are <span class="k k-ov">cyan</span>.</p>
+
+  <div class="roadmap" aria-label="Four-phase pipeline roadmap">
+    <div class="phase-card">
+      <p class="phase-kicker">Part I &middot; Detector &amp; Extraction</p>
+      <div class="phase-links">
+        <a href="#c01"><b>1</b>Raw CCD</a>
+        <a href="#c02"><b>2</b>Traces</a>
+        <a href="#c03"><b>3</b>Scattered light</a>
+        <a href="#c04"><b>4</b>Joint extraction</a>
+        <a href="#c05"><b>5</b>Fiber ID &amp; flags</a>
+      </div>
+    </div>
+    <div class="phase-card">
+      <p class="phase-kicker">Part II &middot; Wavelengths, Halo &amp; Sky</p>
+      <div class="phase-links">
+        <a href="#c06"><b>6</b>ThAr + comb</a>
+        <a href="#c07"><b>7</b>Halo &amp; cosmic rays</a>
+        <a href="#c08"><b>8</b>Sky subtraction</a>
+        <a href="#c09"><b>9</b>Drift, tilt &amp; barycenter</a>
+      </div>
+    </div>
+    <div class="phase-card">
+      <p class="phase-kicker">Part III &middot; Flux Calibration</p>
+      <div class="phase-links">
+        <a href="#c10"><b>10</b>Gaia XP sensitivity</a>
+      </div>
+    </div>
+    <div class="phase-card">
+      <p class="phase-kicker">Part IV &middot; Science &amp; Scorecard</p>
+      <div class="phase-links">
+        <a href="#c11"><b>11</b>Spectra &amp; RVs</a>
+        <a href="#c12"><b>12</b>Four-night scorecard</a>
+      </div>
+    </div>
+  </div>
+  <p class="scroll-hint">Scroll through the pipeline, or jump to any step above.</p>
+</section>
+
+<!-- PART I ==================================================================================== -->
+<div class="phase-banner">Part I &middot; Detector &amp; 2D Extraction</div>
+
+<!-- 1 ----------------------------------------------------------------------------------------- -->
+<header class="chapter" id="c01">
+  <p class="chapter-kicker">Step 1 of 12</p>
+  <h2>Raw CCD to electrons</h2>
+  <p class="chapter-dek">Subtract per-amplifier overscan bias, apply measured photon-transfer gains, propagate variance,
+    and mask saturated pixels.</p>
+</header>
+<section class="scrolly" id="s01" data-title="Raw CCD to electrons">
+  <div class="sticky"><figure class="graphic" aria-label="Raw detector frame, bias, gain, variance and saturation"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Raw four-quadrant frame</p>
+      <p>The {meta.arm} arm of a {s01.exptime} s science exposure ({s01.raw_cols} &times; {s01.raw_rows} raw pixels).
+        Horizontal stripes are fiber groups; vertical lines are night-sky emission; bright dots are cosmic rays.
+        <span data-if="s01.flipped">Because wavelength runs backwards on this CCD, the image is flipped so wavelength
+        increases to the right.</span></p>
+      <p>The native-pixel zoom tracks one <span class="k k-ov">marked pixel</span> through the next steps.</p>
+      <p class="code-ref"><code>core.detector.preprocess</code></p></div>
+    <div class="step">
+      <p class="step-title">Overscan bias per amplifier</p>
+      <p>{s01.n_amps} <span class="k k-ov">amplifiers</span> read the quadrants at different bias offsets
+        ({s01.bias_lo}&ndash;{s01.bias_hi} DU). Each readout line has {s01.overscan} overscan pixels; a
+        <span class="k k-model">smoothed clipped mean</span> tracks the {s01.bias_range} DU drift along the
+        amplifier without introducing 0.5 DU median steps.</p></div>
+    <div class="step">
+      <p class="step-title">Bias removal, trimming &amp; gain</p>
+      <p>Removing the bias, trimming prescan/overscan strips, and scaling by each amplifier's gain
+        ({s01.gain_lo}&ndash;{s01.gain_hi} e<sup>&minus;</sup>/DU) converts the mosaic to electrons:
+        ({s01.px_du} &minus; {s01.px_bias}) DU &times; {s01.gain} = {s01.px_e} e<sup>&minus;</sup>.</p></div>
+    <div class="step">
+      <p class="step-title">Measured gain vs. FITS header</p>
+      <p>Header gains ({s01.gain_header} e<sup>&minus;</sup>/DU) sit {s01.gain_low}% below reality. Measuring the
+        photon-transfer slope from pairs of lamp flats strictly at fiber peaks (immune to profile-edge shifts) yields
+        {s01.gain_pair} for this <span class="k k-mark">pair</span> and <span class="k k-model">{s01.gain}</span>
+        across the night.</p>
+      <p class="code-ref"><code>scripts/measure_fiber_gain.py</code></p></div>
+    <div class="step">
+      <p class="step-title">Per-pixel variance map</p>
+      <p>Every pixel carries its Poisson plus read-noise variance ({s01.read_noise} e<sup>&minus;</sup> read noise;
+        1&sigma; = {s01.px_sigma} e<sup>&minus;</sup> at the marked pixel). This variance propagates through every
+        downstream step.</p></div>
+    <div class="step">
+      <p class="step-title">Saturation &amp; bad-row mask</p>
+      <p>Pixels at or above {s01.saturation} DU are flagged; known charge-trap rows are masked as well.
+        <span data-if="s01.has_sat">This frame has {s01.n_sat} saturated pixels (<span class="k k-ov">cyan</span>),
+        which mask their fiber rows and propagate a halo bound to neighbors.</span>
+        <span data-ifnot="s01.has_sat">No pixels saturate in this exposure.</span></p></div>
+  </div>
+</section>
+
+<!-- 2 ----------------------------------------------------------------------------------------- -->
+<header class="chapter" id="c02">
+  <p class="chapter-kicker">Step 2 of 12</p>
+  <h2>Fiber traces from lamp flats</h2>
+  <p class="chapter-dek">With a fiber pitch of only {s02.pitch_sigma} &sigma;, tracing must lock onto peaks rather than
+    flux-weighted centroids.</p>
+</header>
+<section class="scrolly" id="s02" data-title="Fiber traces">
+  <div class="sticky"><figure class="graphic" aria-label="Lamp flat and fiber traces"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Combined master lamp flat</p>
+      <p>{s02.n_flat} continuum lamp flats ({s02.flat_exptime} s each) are combined with outlier rejection to light all
+        working fibers at high S/N.</p>
+      <p class="code-ref"><code>fiber.trace.trace_fibers</code>, <code>refine_profiles</code></p></div>
+    <div class="step">
+      <p class="step-title">Dense slitlet geometry</p>
+      <p>In the <span class="k k-ov">native-pixel zoom</span>, fibers sit {s02.pitch} px apart (about
+        {s02.pitch_sigma} &sigma;), grouped into slitlets separated by {s02.gap_lo}&ndash;{s02.gap_hi} px dark gaps.
+        Peaks in the central rows (<span class="k k-ov">seeds</span>) initialize each trace.</p></div>
+    <div class="step">
+      <p class="step-title">Peak-based tracing &amp; widths</p>
+      <p>Traces step every {s02.step_rows} rows using only the three pixels at each peak (centroids pull faint fibers
+        toward brighter neighbors). A smooth 2D polynomial fits all centers; <span class="k k-ov">cyan lines</span>
+        mark &plusmn;1&sigma; around each center.</p></div>
+    <div class="step">
+      <p class="step-title">All {s02.n_traces} traces mapped</p>
+      <p>The flat recovers {s02.n_traces} fibers across {s02.n_slitlets} slitlets (<span class="k k-ov">first fiber
+        per slitlet</span>; <span class="k k-simcal">end calibration fibers</span>) to {s02.trace_rms} px rms.
+        Spatial width &sigma; varies from {s02.sig_lo} to {s02.sig_hi} px (FWHM &asymp; {s02.fwhm} px), so adjacent
+        wings overlap and require simultaneous extraction.</p></div>
+  </div>
+</section>
+
+<!-- 3 ----------------------------------------------------------------------------------------- -->
+<header class="chapter" id="c03">
+  <p class="chapter-kicker">Step 3 of 12</p>
+  <h2>2D scattered light</h2>
+  <p class="chapter-dek">Only the gaps between slitlets see the underlying scattered glow free of fiber cores.</p>
+</header>
+<section class="scrolly" id="s03" data-title="Scattered light">
+  <div class="sticky"><figure class="graphic" aria-label="Scattered light between the slitlets"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Cross-dispersion cut</p>
+      <p>A log-scale cut across all fibers at the <span class="k k-ov">marked row</span> shows a diffuse background
+        underneath the fiber peaks that must be removed before extraction.</p>
+      <p class="code-ref"><code>fiber.extract.fiber_background</code></p></div>
+    <div class="step">
+      <p class="step-title">Sampling the {s03.n_gaps} slitlet gaps</p>
+      <p>Fibers inside a slitlet touch in their wings, so only the <span class="k k-mark">{s03.n_gaps} inter-slitlet
+        gaps</span> supply clean background <span class="k k-mark">measurements</span>.</p></div>
+    <div class="step">
+      <p class="step-title">Smooth 2D background surface</p>
+      <p>A {s03.gap_median}-gap median filter rejects bright-fiber wings before fitting a smooth 2D
+        <span class="k k-model">surface</span> ({s03.bg_lo}&ndash;{s03.bg_hi} e<sup>&minus;</sup>, or {s03.frac}% of
+        fiber peak in the flat). In science frames, a second pass repeats this fit after subtracting the bright-star
+        halo (Step 7).</p></div>
+  </div>
+</section>
+
+<!-- 4 ----------------------------------------------------------------------------------------- -->
+<header class="chapter" id="c04">
+  <p class="chapter-kicker">Step 4 of 12</p>
+  <h2>Fiber profile &amp; joint extraction</h2>
+  <p class="chapter-dek">Deconvolve the true fiber profile from the flat, then solve all {s04.n_fibers} fibers per row
+    simultaneously via banded linear least squares.</p>
+</header>
+<section class="scrolly" id="s04" data-title="Joint extraction">
+  <div class="sticky"><figure class="graphic" aria-label="Binned and fitted fiber profile, and the joint extraction of one row"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Why a binned profile fails</p>
+      <p>All fibers share one empirical cross-dispersion profile in units of &sigma; ({s04.sigma} px). Simply binning
+        the flat (<span class="k k-mark">binned profile</span>) folds neighbor wings into the tail, overpredicting the
+        flux between fibers (data/model drops to {s04.ratio_binned} at {s04.u_ratio_binned} &sigma;).</p>
+      <p class="code-ref"><code>fiber.trace.profile_template</code></p></div>
+    <div class="step">
+      <p class="step-title">Deconvolved profile fit</p>
+      <p>Alternating {s04.passes} joint pixel-integrated fits recovers the true
+        <span class="k k-model">fiber profile</span> (with a Gaussian tail beyond {s04.edge} &sigma;). On
+        {s04.n_check} held-out flat rows, data/model stays within {s04.ratio_fitted_lo}&ndash;{s04.ratio_fitted_hi} and
+        &chi;&sup2; drops by {s04.chi2_drop}%.</p>
+      <p class="code-ref"><code>fiber.trace.fit_profile_template</code></p></div>
+    <div class="step">
+      <p class="step-title">Science-frame flexure shift</p>
+      <p>Before extracting a science exposure, the pipeline measures its rigid cross-dispersion shift from the flat
+        ({s04.dx} px here) and shifts all traces accordingly.</p></div>
+    <div class="step">
+      <p class="step-title">Simultaneous banded extraction</p>
+      <p>Each detector row is solved as a banded linear system for all <span class="k k-obj">fiber amplitudes</span>
+        at once, cleanly separating faint targets sitting directly beside bright stars.</p>
+      <p class="code-ref"><code>fiber.extract.extract_fibers</code></p></div>
+    <div class="step">
+      <p class="step-title">Iterative cosmic-ray pixel rejection</p>
+      <p>Outlying pixels are rejected against expected variance plus two model-mismatch floors ({s04.err_floor}% of
+        model and {s04.peak_floor}% of peak flux, protecting narrow stellar wings against lamp-flat profile
+        differences). Row residuals scatter by {s04.chi_rms} &sigma;.</p>
+      <p class="code-ref"><code>extract_fibers(peak_floor)</code></p></div>
+    <div class="step">
+      <p class="step-title">All {s04.n_rows} rows &times; {s04.n_fibers} spectra</p>
+      <p>Repeating across all {s04.n_rows} rows yields the extracted 2D spectral array (<span class="k k-ov">marker</span>:
+        row shown above; dotted outer rows: simultaneous calibration fibers). Fiber-to-fiber flat normalization follows
+        at fixed wavelength once Step 6 assigns wavelengths.</p></div>
+  </div>
+</section>
+
+<!-- 5 ----------------------------------------------------------------------------------------- -->
+<header class="chapter" id="c05">
+  <p class="chapter-kicker">Step 5 of 12</p>
+  <h2>Fiber identity &amp; metrology flags</h2>
+  <p class="chapter-dek">Match traces to physical slit slots via dynamic programming, then attach targets and
+    positioner metrology from the raw FITS tables.</p>
+</header>
+<section class="scrolly" id="s05" data-title="Fiber identification">
+  <div class="sticky"><figure class="graphic" aria-label="Fiber identification from the slit layout"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Slit layout fingerprint</p>
+      <p>The physical slit has {s05.n_slots} slots: {s05.n_slitlets} slitlets of {s05.slitlet_size} fibers plus
+        {s05.n_simcal_end} calibration fibers per end. Trace-to-trace spacing alternates cleanly between {s05.pitch} px
+        inside slitlets and ~{s05.gap} px across slitlet gaps.</p>
+      <p class="code-ref"><code>fiber.pipeline.match_slit_layout</code></p></div>
+    <div class="step">
+      <p class="step-title">Dynamic-programming slot match</p>
+      <p>Global gap matching maps the {s05.n_traces} lit traces to {s05.n_slots} slots without index-shift errors,
+        pinpointing dead/dark slot {s05.missing} (<span class="k k-model">empty</span>).</p></div>
+    <div class="step">
+      <p class="step-title">Target assignment (<code>FIBINFO</code>)</p>
+      <p>Joining on slit position labels <span class="k k-obj">{s05.n_object} targets</span>,
+        <span class="k k-sky">{s05.n_sky} sky fibers</span>, <span class="k k-simcal">{s05.n_simcal} lit calibration
+        fibers</span>, and <span class="k k-unused">{s05.n_unused} unused slots</span>.</p>
+      <p class="code-ref"><code>instruments.qmost.fiber_table</code></p></div>
+    <div class="step">
+      <p class="step-title">Metrology &amp; quality flags</p>
+      <p>From <code>METROLOGY</code>, <span class="k k-hl">{s05.n_not_converged} non-converged positioners</span> still
+        capture target light at lower throughput and stay valid with a warning flag. Only unmoved/unhealthy fibers
+        ({s05.n_off_target}) or <span class="k k-model">saturated fibers</span> ({s05.n_saturated}) receive fatal
+        flags: {s05.n_valid} of {s05.n_planned} planned targets are valid ({s05.valid_pct}%).</p>
+      <p class="code-ref"><code>fiber.pipeline.fiber_quality</code></p></div>
+  </div>
+</section>
+
+<!-- PART II =================================================================================== -->
+<div class="phase-banner">Part II &middot; Wavelengths, Halo &amp; Sky</div>
+
+<!-- 6 ----------------------------------------------------------------------------------------- -->
+<header class="chapter" id="c06">
+  <p class="chapter-kicker">Step 6 of 12</p>
+  <h2>Wavelengths: ThAr + Fabry-Perot comb</h2>
+  <p class="chapter-dek">Science fibers never see the ThAr lamp. ThAr calibrates the end calibration fibers, which
+    calibrate a shared Fabry-Perot comb across all three arms, which then calibrates every fiber.</p>
+</header>
+<section class="scrolly" id="s06" data-title="Wavelength calibration">
+  <div class="sticky"><figure class="graphic" aria-label="Comb, arc lamp and wavelength solution"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Fabry-Perot comb in all fibers</p>
+      <p>A daytime etalon illuminates every fiber with {s06.n_comb} regular comb lines in this arm (zoom:
+        <span class="k k-ov">slitlet gap</span>), giving dense dispersion sampling but unknown absolute wavelengths.</p>
+      <p class="code-ref"><code>fiber.comb.comb_wavelengths</code></p></div>
+    <div class="step">
+      <p class="step-title">ThAr arc in calibration fibers</p>
+      <p>ThAr illuminates only the {s06.n_simcal} end calibration fibers (upper image). Starting from a verified
+        per-arm seed <span data-if="s06.arc_seed">(essential because unseeded fits fail on 11&ndash;12 fibers)</span>,
+        calibration fiber {s06.fps} matches <span class="k k-mark">{s06.n_arc_lines} ThAr lines</span>; all
+        calibration fibers fit to {s06.arc_rms} px rms.</p>
+      <p class="code-ref"><code>fiber.wavecal.fiber_wavelengths</code></p></div>
+    <div class="step">
+      <p class="step-title">Transferring wavelengths to the comb</p>
+      <p>Inside each calibration fiber's ThAr span (never extrapolated past its end arc lines), the arc solution
+        assigns a wavelength to every <span class="k k-simcal">comb line</span>.</p>
+      <p class="code-ref"><code>fiber.comb.comb_points</code></p></div>
+    <div class="step">
+      <p class="step-title">Joint three-arm etalon fit</p>
+      <p>Because ThAr lines do not reach arm edges (colored bars), all three arms of the spectrograph are fitted
+        together as a smooth wavenumber spline vs. etalon order (gap {s06.gap_mm} mm). Per-line medians (solid points;
+        open: &gt;4&sigma; rejected) scatter by {s06.comb_arms} px.</p>
+      <p class="code-ref"><code>fiber.comb.fit_comb</code></p></div>
+    <div class="step">
+      <p class="step-title">Two-way propagation across the slit</p>
+      <p>Because a comb is periodic, identification steps fiber-by-fiber from both slit ends and checks closure.
+        Neighbor steps in LRS are &le; {s06.lrs_range} px (far below the {s06.spacing_lo}&ndash;{s06.spacing_hi} px
+        comb spacing), with exact agreement across all {s06.n_forward} fibers.
+        <span data-if="s06.hr_wide">In HRS (lower panel), tilted slitlets jump by up to {s06.hr_wide_px} px, solved
+        globally via multi-line wavelength offsets.</span></p>
+      <p class="code-ref"><code>fiber.comb.propagate_comb</code>, <code>line_offset</code></p></div>
+    <div class="step">
+      <p class="step-title">Joint 2D solution &amp; flat normalization</p>
+      <p>A joint smooth fit plus per-fiber zero points hits {s06.rms} px median rms ({s06.rms_kms} km/s at
+        {s06.disp} &Aring;/px) with flat residuals across {s06.n_res} sampled lines (<span class="k k-model">median and
+        16&ndash;84% band</span>; 1 in {s06.res_step} fibers). Finally, the fiber flat is normalized at fixed
+        wavelength rather than detector row to account for slitlet dispersion offsets.</p>
+      <p class="code-ref"><code>fiber.wavecal.joint_fit</code>, <code>fiber.pipeline.flat_response</code></p></div>
+  </div>
+</section>
+
+<!-- 7 ----------------------------------------------------------------------------------------- -->
+<header class="chapter" id="c07">
+  <p class="chapter-kicker">Step 7 of 12</p>
+  <h2>Optical halo &amp; cosmic-ray spikes</h2>
+  <p class="chapter-dek">Remove the extended 2D PSF halo leaking from bright neighbors, then mask single-row cosmic rays
+    that survive profile extraction.</p>
+</header>
+<section class="scrolly" id="s07" data-title="Halo and cosmic rays">
+  <div class="sticky"><figure class="graphic" aria-label="Halo of the fibers and the cosmic-ray test"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Measuring neighbor halo in sky fibers</p>
+      <p>Beyond the extraction core (Step 4), a broad PSF halo leaks bright-star flux across many fibers. Plotting
+        excess counts in <span class="k k-sky">sky fibers</span> across {s07.n_exp} exposures against
+        profile-weighted neighbor light isolates the halo cleanly (large dots: binned means).</p>
+      <p class="code-ref"><code>fiber.pipeline.fit_crosstalk</code>, <code>fiber.extract.neighbor_light</code></p></div>
+    <div class="step">
+      <p class="step-title">Isotropic 2D halo &amp; second extraction</p>
+      <p>The <span class="k k-model">halo amplitude</span> is {s07.c1_pct}% of a neighbor's light at 1 pitch, dropping
+        to {s07.w2}% of that at 2 pitches, {s07.w3}% at 3 pitches, and {s07.w_far}% past {s07.far_from} pitches (lower
+        panel). <span data-if="s07.along_px">Because the optical halo is isotropic, neighbor spectra are smoothed over
+        ~{s07.along_px} px along dispersion before subtraction; row-by-row subtraction would imprint inverted stellar
+        lines into neighbors.</span> A second extraction removes this halo from the scattered-light fit first.</p></div>
+    <div class="step">
+      <p class="step-title">1D cosmic-ray spike rejection</p>
+      <p>A cosmic ray hitting a full fiber width mimics the spatial profile during extraction (fiber {s07.cr_fps}).
+        Comparing each row to a {s07.width}-row <span class="k k-unused">local median</span> and {s07.wide}-row
+        <span class="k k-mark">broad median</span> catches narrow spikes while preserving resolved spectral lines:
+        {s07.cr_rows} <span class="k k-model">rows flagged</span> ({s07.cr_pct}%).</p>
+      <p class="code-ref"><code>fiber.extract.cosmic_ray_rows</code></p></div>
+  </div>
+</section>
+
+<!-- 8 ----------------------------------------------------------------------------------------- -->
+<header class="chapter" id="c08">
+  <p class="chapter-kicker">Step 8 of 12</p>
+  <h2>Sky subtraction</h2>
+  <p class="chapter-dek">Super-sample the sky from all sky fibers with a cubic B-spline, correct per-fiber shifts,
+    widths, radial throughput, and moonlight gradients, and validate residuals out-of-sample.</p>
+</header>
+<section class="scrolly" id="s08" data-title="Sky subtraction">
+  <div class="sticky"><figure class="graphic" aria-label="Sky model, fiber corrections and sky subtraction"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Sub-pixel sky sampling</p>
+      <p>Slightly offset wavelength grids across the {s08.n_sky} <span class="k k-sky">sky fibers</span> sample each
+        unresolved sky line at sub-pixel phases.</p>
+      <p class="code-ref"><code>fiber.sky.master_sky</code></p></div>
+    <div class="step">
+      <p class="step-title">Super-sampled B-spline sky model</p>
+      <p>A cubic <span class="k k-model">B-spline</span> at {s08.knots} knots per pixel fits all sky fibers using
+        noise-independent weights (preventing inverse-variance bias). Coarser 1-knot/px splines leave 2% ringing on
+        bright sky lines.</p></div>
+    <div class="step">
+      <p class="step-title">Per-fiber shift, width &amp; throughput</p>
+      <p>Sky lines calibrate each fiber's fine wavelength shift, LSF width change, and sky-to-flat throughput
+        (which differs by {s08.tau_scale}% rms from the lamp flat). Shifts and widths are stable nightly, so one
+        empirical-Bayes block value per fiber cuts sky-fiber scatter from {s08.shift_rms} px (open) to
+        {s08.shift_resid} px (filled) and transfers cleanly to bright-star fibers.</p>
+      <p class="code-ref"><code>fiber.sky.fit_sky_lines</code>, <code>shrink</code>, <code>fiber.pipeline.block_shifts</code></p></div>
+    <div class="step">
+      <p class="step-title">Radial field-edge throughput profile</p>
+      <p>The flat lamp vignettes differently from the sky: in the {s08.edge_part}% of fibers beyond
+        {s08.edge_radius}&deg;, sky lines are {s08.edge_gain}% brighter relative to the flat. Shrinking each fiber
+        around the nightly radial+slit <span class="k k-model">profile</span> (with radially growing scatter) stops
+        edge fibers from being misclassified as outliers.</p>
+      <p class="code-ref"><code>fiber.pipeline.throughput_profile</code>, <code>combine_fibers</code></p></div>
+    <div class="step">
+      <p class="step-title">Moonlight continuum plane</p>
+      <p>In bright time, sky continuum tilts across the 2.5&deg; field. When a robust plane fit exceeds
+        {s08.gradient_min}&sigma; (here {s08.gradient} &plusmn; {s08.gradient_err}%/deg),
+        <span data-if="s08.gradient_applied">the pipeline applies the gradient to the continuum only.</span>
+        <span data-ifnot="s08.gradient_applied">the pipeline leaves the continuum flat.</span></p>
+      <p class="code-ref"><code>fiber.pipeline.continuum_gradient</code></p></div>
+    <div class="step">
+      <p class="step-title">Subtracted spectrum &amp; leave-one-out &chi;&sup2;</p>
+      <p>Subtracting the fiber-tuned <span class="k k-sky">sky model</span> leaves clean continua even at S/N
+        {s08.star_snr}/px. Cross-validated leave-one-out sky-fiber residuals give reduced &chi;&sup2; =
+        {s08.chi2_cv} (target: 1.0 &plusmn; 0.2).</p>
+      <p class="code-ref"><code>fiber.pipeline.subtract_sky</code>, <code>sky_model_error</code></p></div>
+  </div>
+</section>
+
+<!-- 9 ----------------------------------------------------------------------------------------- -->
+<header class="chapter" id="c09">
+  <p class="chapter-kicker">Step 9 of 12</p>
+  <h2>Nightly drift, scale tilt &amp; barycenter</h2>
+  <p class="chapter-dek">Track spectrograph thermal drift with the simultaneous comb, anchor its zero point and
+    dispersion stretch to sky lines, and compute per-fiber barycentric velocities.</p>
+</header>
+<section class="scrolly" id="s09" data-title="Zero point and barycentric correction">
+  <div class="sticky"><figure class="graphic" aria-label="Comb drift, sky zero points, tilts and barycentric correction"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Simultaneous comb drift</p>
+      <p>During science exposures, the comb in the calibration fibers tracks spectrograph flexure from
+        {s09.comb_lo} to {s09.comb_hi} km/s across {s09.n_exp} exposures (<span class="k k-ov">ring</span>: this
+        exposure).</p>
+      <p class="code-ref"><code>fiber.comb.comb_drift</code>, <code>fiber.pipeline.measure_comb_drift</code></p></div>
+    <div class="step">
+      <p class="step-title">Lamp-to-sky zero-point offset</p>
+      <p>Calibration-lamp light and on-sky light have slightly different illumination paths: <span class="k k-sky">sky
+        lines</span> sit offset from the comb drift by {s09.offset_med} km/s (scatter {s09.offset_sd} km/s).</p>
+      <p class="code-ref"><code>fiber.sky.sky_zero_point</code></p></div>
+    <div class="step">
+      <p class="step-title">Gaussian-process zero-point model</p>
+      <p>A Gaussian process models the slowly varying sky-minus-comb offset (lower panel) and combines it with each
+        exposure's own sky zero point: <span class="k k-mark">{s09.applied} &plusmn; {s09.applied_err} km/s</span>
+        ({s09.applied_px} px) here. Blue arms without sky lines inherit their offset prior cleanly.</p>
+      <p class="code-ref"><code>fiber.pipeline.comb_zero_points</code></p></div>
+    <div class="step">
+      <p class="step-title">Slit-end drift tilt &amp; fiber constants</p>
+      <p>Comb drift differs between the two slit ends by {s09.slit} &plusmn; {s09.slit_err} km/s; a
+        <span class="k k-model">linear tilt</span> removes this across the slit (applied before Step 8's per-fiber sky
+        shifts; shown here with the other drift terms). <span data-if="s09.has_const">Removing each calibration fiber's
+        fixed nightly constant (open circles, {s09.const_lo} to {s09.const_hi} km/s) cuts the drift error to its true
+        exposure-to-exposure precision.</span></p>
+      <p class="code-ref"><code>fiber.pipeline.slit_tilt</code></p></div>
+    <div class="step">
+      <p class="step-title">Wavelength-scale tilt &amp; fixed curve</p>
+      <p data-if="s09.has_tilt">In {s09.tilt_arms}, dispersion also stretches slowly during the night. Sky lines anchor
+        the mean slope while the comb tracks its nightly drift (<span class="k k-mark">{s09.tilt} &plusmn;
+        {s09.tilt_err}</span> km/s per 1000 &Aring; in the {s09.tilt_arm} arm).</p>
+      <p data-if="s09.has_curve">An 8-bin median curve over the night removes the remaining arch-shaped scale residual
+        (lower panel).</p>
+      <p data-ifnot="s09.has_tilt">No dispersion tilt correction is applied in these products.</p>
+      <p class="code-ref"><code>fiber.pipeline.wavelength_tilts</code>, <code>scale_curve</code></p></div>
+    <div class="step">
+      <p class="step-title">Per-fiber barycentric correction</p>
+      <p>Earth's velocity is {s09.bc} km/s at field center and varies by {s09.bc_spread} m/s across the
+        {s09.field_size}&deg; field. Native products store each fiber's correction in the fiber table; L1 containers
+        resample directly onto a barycentric vacuum grid.</p>
+      <p class="code-ref"><code>core.obslog.barycentric_correction</code></p></div>
+  </div>
+</section>
+
+<!-- PART III ================================================================================== -->
+<div class="phase-banner">Part III &middot; Relative Flux Calibration</div>
+
+<!-- 10 (s11) ---------------------------------------------------------------------------------- -->
+<header class="chapter" id="c10">
+  <p class="chapter-kicker">Step 10 of 12</p>
+  <h2>Flux calibration with Gaia XP</h2>
+  <p class="chapter-dek">Solve each exposure's three-arm sensitivity curve directly from in-field Gaia DR4 XP stars, and
+    test every star out-of-sample.</p>
+</header>
+<section class="scrolly" id="s11" data-title="Flux calibration">
+  <div class="sticky"><figure class="graphic" aria-label="Sensitivity from Gaia XP spectra and the test star by star"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Uncalibrated counts of Gaia XP stars</p>
+      <p>Raw extracted spectral shapes reflect system throughput and atmospheric extinction. Clean, non-variable
+        stars in the field with Gaia DR4 XP spectra calibrate each exposure (<span data-if="s11.other">nearest
+        calibrated {meta.spectrograph} exposure at {s11.ut} UT, {s11.n_stars} stars, since the example field has too
+        few XP stars</span><span data-if="s11.same">{s11.n_stars} calibrators in this exposure</span>). Color encodes
+        Gaia BP&minus;RP from hot (blue) to cool (red).</p>
+      <p class="code-ref"><code>specforge flux-calibrate</code></p></div>
+    <div class="step">
+      <p class="step-title">Weighted median 3-arm sensitivity</p>
+      <p>Factoring log(observed / XP) into one gray aperture offset per star plus one sensitivity curve per arm
+        (every {s11.step} &Aring;) via iterative weighted medians down-weights faint stars with large sky-error
+        fractions. Gray curves show the other {s11.n_other} calibrated exposures of the night.</p></div>
+    <div class="step">
+      <p class="step-title">Leave-one-out relative flux accuracy</p>
+      <p>Evaluating each star against a sensitivity curve built without it yields smooth relative spectra across all
+        three arms (upper panel: six typical stars from blue to red) and tight observed/XP ratios (lower panel;
+        <span class="k k-unused">68% band</span> of {s11.n_bright} stars brighter than G = {s11.bright_g}). Median
+        full-spectrum rms ({s11.test_lo}&ndash;{s11.test_hi} &Aring;) is {s11.rms_med}%, with {s11.below}% below
+        {s11.target}% (including XP and photon noise).</p></div>
+  </div>
+</section>
+
+<!-- PART IV =================================================================================== -->
+<div class="phase-banner">Part IV &middot; Science Products &amp; Full-Sample Scorecard</div>
+
+<!-- 11 (s10) ---------------------------------------------------------------------------------- -->
+<header class="chapter" id="c11">
+  <p class="chapter-kicker">Step 11 of 12</p>
+  <h2>Final spectra &amp; velocities</h2>
+  <p class="chapter-dek">Inspect the three-arm products and test them end-to-end against independent external
+    references: Gaia DR4 radial velocities and GALAH DR4 stellar parameters.</p>
+</header>
+<section class="scrolly" id="s10" data-title="Final spectra and science checks">
+  <div class="sticky"><figure class="graphic" aria-label="Final spectra, signal-to-noise and radial velocities"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">Three-arm native product</p>
+      <p>Native products keep flat-fielded electrons per pixel (before applying Step 10's sensitivity curve, which
+        ships in the L1 containers) for optimal S/N and radial-velocity fitting. Shown is the brightest clean target in
+        the <span class="k k-armb">blue</span>, <span class="k k-armg">green</span>, and
+        <span class="k k-armr">red</span> arms (overlaps: {s10.overlap_bg} and {s10.overlap_gr} &Aring;). All three
+        arms share the red arm's fiber throughput scale to prevent inter-arm steps.</p>
+      <p class="code-ref"><code>EchelleSpectrum.read</code>, <code>fiber.pipeline.flux_scale</code></p></div>
+    <div class="step">
+      <p class="step-title">Bright to faint targets (S/N down to 3)</p>
+      <p>Three targets spanning peak S/N down to ~10 and ~3 in the {meta.arm} arm (gray: subtracted sky; shaded band:
+        &plusmn;1&sigma;). At bright sky lines, faint spectra show symmetric Poisson noise rather than systematic sky
+        residuals.</p></div>
+    <div class="step">
+      <p class="step-title">Field S/N distribution</p>
+      <p>Median S/N per pixel across all {s10.n_obj} targets in this exposure is {s10.snr_med} in the {meta.arm} arm
+        ({s10.n_snr3} targets above S/N 3; {s10.n_snr10} above S/N 10).</p></div>
+    <div class="step" data-if="s10.has_rv">
+      <p class="step-title">Radial velocities vs. Gaia DR4</p>
+      <p>Forward-fitting synthetic templates across all {s10.n_nights} nights against Gaia DR4 stars (Gaia error &lt;
+        {s10.gaia_err_max} km/s) gives combined-arm medians of {s10.gaia_hr} km/s (<span class="k k-hrs">HRS</span>),
+        {s10.gaia_lra} km/s (<span class="k k-lra">LRS-A</span>), and {s10.gaia_lrb} km/s
+        (<span class="k k-lrb">LRS-B</span>). Gaia is strictly an independent test and sets no pipeline offset.</p>
+      <p class="code-ref"><code>validation/measure_velocities.py</code></p></div>
+    <div class="step" data-if="s10.has_rv">
+      <p class="step-title">Repeat-exposure RV precision</p>
+      <p>Consecutive exposures of the same star (&Delta;v/&radic;2 vs. S/N; horizontal bars: robust scatter per S/N
+        bin) verify internal precision down to 0.03 km/s in HRS and &lt; 1.2 km/s in LRS.</p></div>
+  </div>
+</section>
+
+<!-- 12 ---------------------------------------------------------------------------------------- -->
+<header class="chapter" id="c12">
+  <p class="chapter-kicker">Step 12 of 12</p>
+  <h2>Four-night scorecard</h2>
+  <p class="chapter-dek">Every target in <code>README.md</code> evaluated across all {s12.n_exposures} exposures
+    ({s12.n_arm_exposures} arm exposures) of the four public nights.</p>
+</header>
+<section class="scrolly" id="s12" data-title="Targets scorecard">
+  <div class="sticky"><figure class="graphic" aria-label="Scorecard of the targets and the measured values"></figure></div>
+  <div class="steps">
+    <div class="step">
+      <p class="step-title">How to read the scorecard</p>
+      <p>Each track maps measured performance from the ideal value (left) to the acceptance limit
+        (<span class="k k-good">green line</span>) across <span class="k k-lra">LRS-A</span>,
+        <span class="k k-lrb">LRS-B</span>, and <span class="k k-hrs">HRS</span>. Every state is computed directly from
+        the validation summaries and <code>README.md</code>.</p>
+      <p class="code-ref"><code>measure_targets.py</code>, <code>measure_velocities.py</code>, <code>measure_snr_etc.py</code>, <code>flux-calibrate</code></p></div>
+    <div class="step">
+      <p class="step-title">Wavelengths &amp; radial velocities</p>
+      <p>Per-fiber sky-line zero points scatter by {s12.zero} px (limit: &lt; 0.1 px).
+        <span data-if="s12.zero_upper">{s12.zero_upper_arms} lacks sky lines; stellar comparisons place an upper limit
+        below {s12.zero_upper} px.</span> Single-epoch RV repeatability reaches {s12.rv_hr} km/s (HRS) and {s12.rv_lr}
+        km/s (LRS); Gaia DR4 zero points lie within {s12.gaia_hr} km/s (HRS) and {s12.gaia_lr} km/s (LRS).</p></div>
+    <div class="step">
+      <p class="step-title">Relative flux &amp; sky subtraction</p>
+      <p data-if="s12.flux_spectrum">Synthetic Gaia BP&minus;RP colors match Gaia XP to {s12.flux}% rms for bright
+        LRS stars ({s12.flux_within}% of single observations within 5%; full-spectrum median {s12.flux_spectrum}%).</p>
+      <p data-ifnot="s12.flux_spectrum">Median bright-star rms against Gaia XP is {s12.flux}%.</p>
+      <p>Leave-one-out sky-fiber reduced &chi;&sup2; is {s12.sky} across all nine arms ({s12.sky_noise} with photon
+        and read noise alone).</p></div>
+    <div class="step">
+      <p class="step-title">S/N vs. 4MOST ETC</p>
+      <p data-if="s12.snr_focal">At the actual focal-plane image FWHM measured by the guide camera, all nine arms sit
+        at {s12.snr_focal} of the ETC prediction (blue arms: {s12.snr_blue_focal}). Using site-monitor seeing alone
+        puts the blue arms at {s12.snr_blue_monitor} (open symbols) because the telescope's delivered image is wider
+        than the ETC's optics model. Box extraction on the raw frames confirms no counts are lost.</p>
+      <p data-ifnot="s12.snr_focal">With site seeing (filled) vs. guide FWHM (open), blue arms sit at
+        {s12.snr_blue_monitor} and {s12.snr_blue_guide}.</p></div>
+    <div class="step">
+      <p class="step-title">Error models &amp; fiber validity</p>
+      <p>Normalized repeat differences scatter by {s12.err_flux} in flux and {s12.err_rv} in radial velocity across all
+        nine arms (target: 0.80&ndash;1.25; lower panel isolates the 1% hot-template pairs dominated by pulsating
+        stars). Valid target fibers reach {s12.valid}% (target: &gt; 97%).</p></div>
+    <div class="step">
+      <p class="step-title">Summary &amp; scope</p>
+      <p data-if="s12.all_met"><strong>All {s12.n_rows} targets on this page are met</strong> across the four bright-time
+        public nights.</p>
+      <p data-ifnot="s12.all_met">Of the {s12.n_rows} targets on this page, {s12.n_met} are met, {s12.n_cond} are met
+        with a condition, and {s12.n_not} are not met.</p>
+      <p data-if="s12.no_time">Nightly wall-time throughput (1.8&ndash;3.1 h per full night on one node, meeting &lt; 6 h
+        LRS and &lt; 3 h HRS) and the full limitations register are in <code>docs/validation_4most.md</code>.</p></div>
+  </div>
+</section>
+
+<footer class="prose credits">
+  <h2>About this page</h2>
+  <p><code>scripts/build_showcase.py</code> generates every number, curve, and image on this page directly from the
+    public raw frames, reduction products, and validation summaries; no values are typed by hand.</p>
+  <p><code>specforge</code> is an independent reduction using public inputs only. It is not the official 4MOST consortium pipeline.
+    All products are provisional.</p>
+  <p>Example: {meta.spectrograph}, frame {meta.frame}, night of {meta.night}; products written by specforge
+    {meta.product_version}; page data built {meta.built} with specforge {meta.version}.</p>
+  <p>Author: Yuan-Sen Ting, The Ohio State University. License: BSD 3-Clause.</p>
+  <p>Based on observations collected at the European Organisation for Astronomical Research in the Southern
+    Hemisphere under ESO programme 116.29EL (4MOST Survey Programme Observations, runs 116.29EL.002 and
+    116.29EL.003, with the calibrations of each night), and processed data created thereof. The raw frames are
+    &copy; ESO. They come from the ESO Science Archive Facility under the
+    <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> license, and this page shows a modified
+    form of them. External reference data: Gaia DR4 (ESA/Gaia/DPAC,
+    <a href="https://creativecommons.org/licenses/by-nc/3.0/igo/">CC BY-NC 3.0 IGO</a>). Interactive figures built
+    with <a href="https://d3js.org">D3</a>.</p>
+</footer>
+
+<div class="tooltip" role="status" aria-live="polite"></div>
+<noscript><p class="prose">This page needs JavaScript for its figures.</p></noscript>
+<script src="showcase.js?v=4"></script>
+</body>
+</html>

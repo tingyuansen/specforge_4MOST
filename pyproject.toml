@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "specforge"
+dynamic = ["version"]
+description = "Independent reduction of public 4MOST raw frames to Level 1 spectra, with quality measurements"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Yuan-Sen Ting" }]
+keywords = ["astronomy", "spectroscopy", "data reduction", "4MOST", "fiber spectrograph"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Astronomy",
+]
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.10",
+    "astropy>=5.3",
+    "numba>=0.60",
+]
+
+[project.optional-dependencies]
+# GaiaXPy 2.1.4 (Python 3.10) covers DR3; GaiaXPy >= 3.0 (Python >= 3.11) covers DR3 and DR4.
+fluxcal = [
+    'gaiaxpy==2.1.4; python_version < "3.11"',
+    'gaiaxpy>=3.0.0; python_version >= "3.11"',
+    "pandas<4",
+]  # Gaia DR3/DR4 XP spectra: specforge flux-calibrate (specforge.ops.fluxcal)
+test = ["pytest>=7", "ruff>=0.4"]          # tests and lint
+ops = ["pyvo>=1.4", "matplotlib>=3.7"]     # specforge.ops: archive ingest and QC pages
+linelists = ["astroquery>=0.4"]            # scripts/build_thar_linelist.py: argon lines from NIST
+
+[project.scripts]
+specforge = "specforge.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/tingyuansen/specforge_4MOST"
+Repository = "https://github.com/tingyuansen/specforge_4MOST"
+Showcase = "https://tingyuansen.github.io/specforge_4MOST/"
+
+[tool.setuptools.dynamic]
+version = { attr = "specforge.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+specforge = ["data/**/*", "instruments/**/*.npz", "instruments/**/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]  # the tests use this source tree, also when another copy of the package is installed
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]  # Keep the repository's rule set independent of Ruff's changing defaults.
+extend-select = ["E501"]  # line length
+# I, l: the code uses the symbols of the model equations (e.g. the slit illumination I(s)).
+ignore = ["E741"]
