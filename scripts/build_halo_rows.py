@@ -11,7 +11,7 @@ coefficient of the arm. The reduction must be one without row terms, or the one 
 the script then adds the values of the reports to that table.
 
 The halo of the nearest fibers changes along the dispersion and is not the same on the two sides of a fiber
-(``algorithms.md``, C2). For each arm the table has four curves: the fiber one place below, the fiber one place
+(``algorithms.md``, B2). For each arm the table has four curves: the fiber one place below, the fiber one place
 above, a fiber at 2 places and a fiber at 3 to 5 places. A curve is a list of positions along the rows (fractions,
 0 to 1) and a list of values relative to the halo coefficient, with linear interpolation between them
 (``fiber.extract.halo_row_terms``).

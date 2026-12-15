@@ -36,11 +36,6 @@ def test_ccf_with_broad_lines_at_window_edges():
     assert np.isnan(ccf_shift(w, f, tw, np.ones_like(tw))[0])
 
 
-def _object_spectrum(r):
-    """Continuum of 2000 e- with two absorption lines, at rectified row ``r``."""
-    return 2000 * (1 - 0.6 * np.exp(-0.5 * ((r - 200) / 1.5) ** 2) - 0.4 * np.exp(-0.5 * ((r - 420) / 2.0) ** 2))
-
-
 def test_continuum_normalize_keeps_invalid_pixels_invalid():
     """Masked pixels stay NaN; a 0 would be a deep line at a fixed pixel."""
     f = np.full(1000, 100.0)

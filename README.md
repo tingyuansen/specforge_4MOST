@@ -4,40 +4,40 @@ Author: Yuan-Sen Ting, The Ohio State University.
 
 `specforge` is an independent verification pipeline for 4MOST. It reduces public
 4MOST raw frames from the ESO Science Archive (instrument name `QMOST`) to
-calibrated 1D (Level 1) spectra across all nine arms (LRS-A, LRS-B, and HRS;
-blue, green, and red) and measures their quality. It uses public inputs only:
-raw frames, headers, the public 4MOST User Manual, and public catalogs. It is
-not the official 4MOST consortium pipeline and shares no code, master
-calibration, or intermediate product with it.
+calibrated 1D (Level 1) spectra. It reduces all nine arms (blue, green and red
+of LRS-A, LRS-B and HRS) and measures the quality of the spectra. It uses only
+public inputs: raw frames, headers, the public 4MOST User Manual and public
+catalogs. It is not the official 4MOST consortium pipeline. It shares no code,
+master calibration or intermediate product with that pipeline.
 
-The package is written in Python (NumPy, SciPy, Astropy, Numba) and requires no
+The package is in Python (NumPy, SciPy, Astropy, Numba). It needs no
 configuration files.
 
 ## Release 0.2.0 summary
 
-All products are provisional (evaluated on the four public bright-time nights in
-the ESO archive as of 2026-12-03: `2026-11-26` to `2026-11-29`, 749 raw frames,
-90 science exposures, 810 arm exposures, and 270 L1 containers with Gaia XP
-sensitivity functions).
+All products are provisional. The evaluation uses the four public bright-time
+nights in the ESO archive on 2026-12-03: `2026-11-26` to `2026-11-29`. These
+nights have 749 raw frames, 90 science exposures, 810 arm exposures and 270 L1
+containers with Gaia XP sensitivity functions.
 
 * **Unattended throughput:** `specforge nightly` reduces a full night of all
-  three spectrographs (including Gaia XP flux calibration, L1 containers, QC
-  pages, and the SQLite database) in 1 h 48 min to 3 h 03 min on one 40-core
-  node (1 h 35 min to 2 h 38 min on 48 cores).
+  three spectrographs in 1 h 48 min to 3 h 03 min on one 40-core node. On 48
+  cores, a night needs 1 h 35 min to 2 h 38 min. These times include the Gaia
+  XP flux calibration, the L1 containers, the QC pages and the SQLite database.
 * **Reproducibility:** A second run on the reference night (`2026-11-27`) gives
   bit-identical arrays and tables in 153 of 153 single-exposure products
   (`validation/check_regression.py --identical`).
-* **Interactive walkthrough:** Explore the live 12-step visual tour of one
-  exposure from raw CCD frame to science spectrum and the full four-night
-  scorecard at https://tingyuansen.github.io/specforge_4MOST/ (source in
-  `docs/showcase/index.html`).
+* **Interactive walkthrough:** The page at
+  https://tingyuansen.github.io/specforge_4MOST/ shows one exposure in 12 steps,
+  from the raw CCD frame to the science spectrum. It also shows the scorecard of
+  the four nights. The source is `docs/showcase/index.html`.
 
 ## Targets
 
-Every performance target is met across the four reduced nights. External checks
-use **Gaia DR4** (with Gaia DR3 comparisons also recorded), SkyMapper DR4,
-GALAH DR4, public galaxy redshifts, and `qmostetc`. Full distributions and
-every documented physical or data limit are in `docs/validation_4most.md`.
+The four reduced nights meet every performance target. The external checks use
+**Gaia DR4**, SkyMapper DR4, GALAH DR4, public galaxy redshifts and `qmostetc`.
+`docs/validation_4most.md` gives the full distributions, the comparisons with
+Gaia DR3 and every documented physical or data limit.
 
 | Target | LRS | HRS | Measured (4 nights, 90 exposures) | How measured |
 |---|---|---|---|---|
@@ -51,14 +51,18 @@ every documented physical or data limit are in `docs/validation_4most.md`.
 | Throughput, one night on one node | < 6 h | < 3 h | 1 h 48 min to 3 h 03 min for all 3 spectrographs on 40 cores (HRS alone ~2 h 30 min) | Timing log |
 | Error model: normalized repeat differences (flux, RV) | robust sigma 0.8-1.25 | robust sigma 0.8-1.25 | Flux: 0.98-1.01 (all 9 arms); RV: 0.82-1.16 (all 9 arms; 0.99-1.16 combined) | Repeat observations |
 
-Key caveats documented in `docs/validation_4most.md` ("Known limits"): the
-public dataset covers four bright-time nights only; LRS-B green and red RV
-errors sit near the lower bound (0.82 and 0.86, statistical error 0.11 from
-~110 pairs); with site-monitor seeing instead of focal-plane FWHM, the LRS
-blue arms fall 21-23% below the 2023 ETC table (HRS blue is 0.81); 4.5% of
-bright single observations exceed 0.05 mag in Gaia color (confirmed against
-SkyMapper DR4); HRS blue has no sky lines; and stars beyond 1.05 deg follow
-the edge sky throughput only in part.
+`docs/validation_4most.md` ("Known limits") gives these main caveats:
+
+* The public dataset has four bright-time nights only.
+* The normalized RV errors of LRS-B green and red are near the lower bound:
+  0.82 and 0.86. The statistical error is 0.11, from ~110 pairs.
+* With the seeing of the site monitor in place of the focal-plane FWHM, the
+  LRS blue arms are 21-23% below the 2023 ETC table. HRS blue is at 0.81.
+* In 4.5% of the bright single observations, the Gaia color differs by more
+  than 0.05 mag. SkyMapper DR4 confirms these differences.
+* HRS blue has no sky lines.
+* Stars beyond 1.05 deg follow the sky throughput of the field edge only in
+  part.
 
 ## Installation
 
@@ -70,20 +74,22 @@ pip install -e ".[ops,test]"
 pip install -e ".[fluxcal]"
 ```
 
-The extra `ops` adds ESO archive ingest and QC pages (PyVO, Matplotlib). The
-extra `fluxcal` adds GaiaXPy for Gaia DR3 (Python 3.10) and Gaia DR4
-(Python 3.11+, GaiaXPy 3.0+) XP sensitivity calibration.
+The extra `ops` adds the ESO archive ingest and the QC pages (PyVO,
+Matplotlib). The extra `fluxcal` adds GaiaXPy for the Gaia XP sensitivity
+calibration. Gaia DR3 needs Python 3.10 or later. Gaia DR4 needs Python 3.11+
+and GaiaXPy 3.0+.
 
 ## Quickstart
 
-Unattended nightly cycle (ingest, 3-phase reduction, Gaia XP flux calibration,
-User-Manual L1 containers, QC pages, and SQLite archive):
+Run the unattended nightly cycle. The cycle does the ingest, the 3-phase
+reduction, the Gaia XP flux calibration, the User-Manual L1 containers, the QC
+pages and the SQLite archive.
 
 ```bash
 specforge nightly /data/4most --since 2026-11-26 --nproc 6 --cores 24
 ```
 
-Or run the core steps individually:
+Or run the main steps one at a time.
 
 ```bash
 specforge ingest QMOST raw ledger.sqlite --since 2026-11-26T12:00:00
@@ -91,7 +97,7 @@ specforge scan raw/20261126
 specforge reduce-fiber raw/20261126 reduced/20261126 --arms LRA_BLUE LRA_GREEN LRA_RED
 ```
 
-Read a native arm product or query the archived database in Python:
+In Python, read a native arm product or query the database.
 
 ```python
 import specforge
@@ -105,7 +111,7 @@ db = Archive("spectra.sqlite")
 rows = db.query(ra=57.6, dec=-3.4, radius=30.0, min_snr=15, setup="HR_%")
 ```
 
-Inspect the interactive D3 walkthrough and scorecard locally:
+Show the interactive D3 walkthrough and the scorecard on your computer.
 
 ```bash
 python -m http.server 8770 --directory docs/showcase
@@ -127,7 +133,7 @@ python -m http.server 8770 --directory docs/showcase
 src/specforge/   core/ (detector, wavelengths, QC), fiber/ (reduction chain),
                  instruments/qmost/ (4MOST config & seeds), ops/ (ingest, nightly,
                  fluxcal, L1 export, QC pages, SQLite archive, comparison), data/ (line lists)
-tests/           automated unit tests (221 tests on synthetic data)
+tests/           automated unit tests (228 tests on synthetic data)
 validation/      target measurements, external checks, regression test (reference/20261127.json)
 scripts/         builders of shipped data, halo/detector measurements, and the walkthrough page
 docs/            algorithms.md, operations.md, validation_4most.md, figures/, showcase/
@@ -140,7 +146,8 @@ python -m pytest -q
 ruff check src tests scripts validation
 ```
 
-Real-exposure regression check (against stored digests of night `2026-11-27`):
+Run the regression check on real exposures against the stored digests of night
+`2026-11-27`.
 
 ```bash
 python validation/check_regression.py reduced/20261127 --identical
@@ -148,9 +155,9 @@ python validation/check_regression.py reduced/20261127 --identical
 
 ## License and citation
 
-The code is under the BSD 3-Clause license (`LICENSE`). Cite with
-`CITATION.cff`. Third-party open-source dependencies and their licenses are
-listed in `docs/operations.md`. The data in this repository that come from
+The code is under the BSD 3-Clause license (`LICENSE`). To cite the package,
+use `CITATION.cff`. `docs/operations.md` lists the third-party open-source
+dependencies and their licenses. The data in this repository that come from
 other sources keep their own terms ("Source data and credit").
 
 ## Source data and credit

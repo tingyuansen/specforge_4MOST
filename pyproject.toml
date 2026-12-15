@@ -30,7 +30,8 @@ fluxcal = [
     'gaiaxpy==2.1.4; python_version < "3.11"',
     'gaiaxpy>=3.0.0; python_version >= "3.11"',
     "pandas<4",
-]  # Gaia DR3/DR4 XP spectra: specforge flux-calibrate (specforge.ops.fluxcal)
+    "pyarrow",
+]  # Gaia DR3/DR4 XP spectra and the Gaia DR4 bulk files: specforge flux-calibrate, gaia-reference
 test = ["pytest>=7", "ruff>=0.4"]          # tests and lint
 ops = ["pyvo>=1.4", "matplotlib>=3.7"]     # specforge.ops: archive ingest and QC pages
 linelists = ["astroquery>=0.4"]            # scripts/build_thar_linelist.py: argon lines from NIST

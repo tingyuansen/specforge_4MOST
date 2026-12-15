@@ -1,10 +1,10 @@
 # Operations
 
-This guide covers installation, archive ingest, unattended and manual
-reductions, product and L1 container layouts, the validation and regression
-tools, the static web pages, and third-party open-source licenses. See
-`algorithms.md` for methods and parameters, and `validation_4most.md` for
-measured results.
+This guide gives the installation, the archive ingest, the unattended and
+manual reductions and the formats of the products and L1 containers. It also
+gives the validation and regression tools, the web page and the licenses of
+third-party software. See `algorithms.md` for the methods and parameters, and
+`validation_4most.md` for the measured results.
 
 ## Installation and tests
 
@@ -19,10 +19,9 @@ python -m pytest -q
 ruff check src tests scripts validation
 ```
 
-The unit tests run on synthetic data and need local loopback ports for two
-download tests. Before running a full night after changing
-`fiber.pipeline.reduce_exposures`, run the 10-minute smoke test on four science
-frames:
+The unit tests use synthetic data. Two download tests need local loopback
+ports. After a change of `fiber.pipeline.reduce_exposures`, run this 10-minute
+check on four science frames before you reduce a full night.
 
 ```bash
 python validation/check_block.py RAW/20261127 ROOT/reduced/20261127/calib LRA_RED
@@ -42,16 +41,17 @@ qc/<night>/                    auto-generated per-exposure QC HTML pages
 spectra.sqlite                 searchable per-fiber metadata and QC database
 ```
 
-One raw file holds one exposure of one spectrograph (60 to 150 MB,
+One raw file has one exposure of one spectrograph (60 to 150 MB,
 tile-compressed FITS). A night has 140 to 250 files (14 to 22 GB).
 
-A night runs from 17:00 UT of its evening date to 17:00 UT of the next day:
-from solar noon to solar noon at Paranal (16:42 UT). The day calibrations of a
-morning therefore belong to the night before them, also when they end late. On
-2026-12-06 the arcs and lamp flats ran from 12:00 to 13:03 UT; with a night
-that started at 12:00 UT they went to the next night, and night 2026-12-05 had
-no arc and no lamp flat. After a change of this convention
-(`specforge.ops.ingest.NIGHT_START_UT`), move the stored frames once:
+A night runs from 17:00 UT of its evening date to 17:00 UT of the next day.
+These times are near solar noon at Paranal (16:42 UT). Thus the day
+calibrations of a morning belong to the night before them, also when they end
+late. On 2026-12-06 the arcs and lamp flats ran from 12:00 to 13:03 UT. With
+the earlier night start at 12:00 UT, these frames went to the next night.
+Night 2026-12-05 then had no arc and no lamp flat. After a change of this
+convention (`specforge.ops.ingest.NIGHT_START_UT`), move the stored frames
+once.
 
 ```bash
 specforge refile raw ledger.sqlite --dry-run   # lists the frames that would move
@@ -60,8 +60,8 @@ specforge refile raw ledger.sqlite
 
 ## Unattended nightly cycle
 
-`specforge nightly ROOT` runs the complete end-to-end chain for every closed,
-verified night without manual steps:
+`specforge nightly ROOT` does all steps for each closed and verified night,
+with no manual step.
 
 ```bash
 specforge nightly /data/4most --since 2026-11-26 --nproc 6 --cores 24   # first cycle
@@ -69,39 +69,50 @@ specforge nightly /data/4most --nproc 6 --cores 24                      # recurr
 specforge nightly /data/4most --since 2026-11-26 --until 2026-11-28 --reprocess --no-download
 ```
 
-* **Ingest and readiness:** Pulls new raw frames into `ROOT/raw/` and
-  `ROOT/ledger.sqlite`. A night becomes ready 36 hours after noon of its
-  evening date once every frame is checksum-verified; incomplete nights wait
-  and are reported by frame name.
-* **Three-phase parallel reduction:** Runs `--nproc` arms concurrently in
-  order red, then green, then blue (green and blue inherit the red flux scale;
-  blue also uses green/red sky throughputs and green fiber shifts). `--cores`
-  sets total extraction worker processes shared across active arms (products
-  are independent of `--nproc` and `--cores`; keep numerical library thread
-  counts equal when testing bit-identity).
-* **Flux calibration, L1, QC, and database:** Downloads Gaia DR3 or DR4 XP
-  tables into `ROOT/gaia/<night>/` (`--gaia-release dr3|dr4`, defaulting to
-  `dr4` with GaiaXPy >= 3 and `dr3` otherwise; or reads pre-fetched tables with
-  `--no-download`), fits exposure sensitivity functions, writes L1 containers
-  and QC HTML pages, and updates `ROOT/spectra.sqlite`. Without Gaia tables or
-  GaiaXPy, nights still reduce with `FLUXCAL = 'NONE'`.
-* **Atomicity and reporting:** Outputs promote atomically only when a night
-  completes; a failed night retains prior products and retries on the next
-  cycle. `ROOT/last_cycle.json`, `ROOT/runs/<time>.json`, and `ROOT/state.json`
-  record run status and timings (exit code 1 if any night needs attention). A
-  lock file prevents concurrent runs.
+* **Ingest and readiness:** The cycle downloads new raw frames into
+  `ROOT/raw/` and records them in `ROOT/ledger.sqlite`. A night is ready 36
+  hours after noon (UT) of its evening date, when all its frames have a
+  verified checksum. An incomplete night waits. The report gives the names of
+  its frames that are not verified. `--no-ingest` skips only the ESO ingest,
+  for a schedule in which another job ingests.
+* **Three-phase parallel reduction:** The cycle reduces the arms in three
+  phases: red, then green, then blue. In each phase, `--nproc` arms run at the
+  same time. The green and blue arms use the flux scale of the red arm. The
+  blue arms also use the sky throughputs of the green and red arms and the
+  fiber shifts of the green arm. `--cores` sets the total number of
+  extraction processes that the active arms share. The products do not
+  depend on `--nproc` and `--cores`. To test bit-identity, keep the thread
+  counts of the numerical libraries equal.
+* **Flux calibration, L1, QC, and database:** If `ROOT/gaia/<night>/` has no
+  Gaia XP tables, the cycle downloads them. `--gaia-release dr3|dr4` selects
+  the Gaia release. The default is `dr4` with GaiaXPy >= 3, and `dr3`
+  otherwise. With `--no-download`, the cycle downloads nothing and uses the
+  frames and Gaia tables that are already in `ROOT`. The cycle then fits the
+  sensitivity function of each exposure, writes the L1 containers and the QC
+  HTML pages, and updates `ROOT/spectra.sqlite`. Without Gaia tables or
+  GaiaXPy, the cycle still reduces the nights, with `FLUXCAL = 'NONE'`.
+* **Atomicity and reporting:** The new products of a night replace the
+  previous products only when all steps of the night are complete. A failed
+  night keeps its previous products, and the next cycle tries it again.
+  `ROOT/last_cycle.json`, `ROOT/runs/<time>.json` and `ROOT/state.json`
+  record the run status and the timings. The exit code is 1 if a night needs
+  attention. A lock file prevents two cycles at the same time.
 
-One arm needs ~40 min on 4 cores and up to 28 GB RAM. On a 40-core node, a
-full 28-exposure night completes in ~3 h 03 min. In batch jobs that set
-`OMP_NUM_THREADS`, pass `--cores` explicitly.
+One arm needs ~40 min on 4 cores and up to 28 GB of RAM. On a 40-core node,
+the largest night (28 exposures) needs ~3 h 03 min. Without `--cores`, each
+arm uses `SPECFORGE_EXTRACT_WORKERS` extraction processes (default 1). The
+default of `--cores` does not come from `OMP_NUM_THREADS`. In batch jobs, give
+`--cores`.
 
 ## Manual pipeline steps
 
-1. **Ingest and verify** raw frames from the ESO TAP archive (byte-range
-   connections with resume, retries, full FITS checksum check, and 10 GiB
-   `--min-free-gib` guard). The ESO data access policy asks for at most five
-   concurrent downloads: all files and ranges of one `specforge ingest`
-   together use at most five connections to the data portal:
+1. **Ingest and verify** raw frames from the ESO TAP archive. The download
+   uses byte ranges over several connections. It continues a range that ends
+   early and tries a failed request again. The ingest checks the FITS
+   checksums of each file. `--min-free-gib` (default 10 GiB) keeps free disk
+   space in reserve. The ESO data access policy asks for at most five
+   concurrent downloads. Thus all files and ranges of one `specforge ingest`
+   together use at most five connections to the data portal.
 
    ```bash
    specforge ingest QMOST raw ledger.sqlite --since 2026-11-26T12:00:00
@@ -114,20 +125,21 @@ full 28-exposure night completes in ~3 h 03 min. In batch jobs that set
    specforge scan raw/20261126
    ```
 
-   Each file expands to three arm frames (`LRA_BLUE/GREEN/RED`, `LRB_*`, `HR_*`)
-   classified as `science`, `traceflat`, `arc` (all-fiber comb), `simarc`,
-   `simcomb`, `twilight`, `bias`, or `dark`.
+   Each file gives three arm frames (`LRA_BLUE/GREEN/RED`, `LRB_*`, `HR_*`).
+   The frame types are `science`, `traceflat`, `arc` (all-fiber comb),
+   `simarc`, `simcomb`, `twilight`, `bias` and `dark`.
 
-3. **Reduce one spectrograph** (red -> green -> blue order is automatic; set
-   `SPECFORGE_EXTRACT_WORKERS` for parallel extraction):
+3. **Reduce one spectrograph.** The command reduces the arms in the order red,
+   green, blue. Set `SPECFORGE_EXTRACT_WORKERS` for parallel extraction.
 
    ```bash
    specforge reduce-fiber raw/20261126 reduced/20261126 --arms LRA_BLUE LRA_GREEN LRA_RED
    ```
 
-4. **Flux calibration** (requires network for `gaia-reference`, and extra
-   `fluxcal` for `flux-calibrate`; defaults to Gaia DR4 XP via ESA's VOParquet
-   archive; pass `--release dr3` for DR3):
+4. **Flux calibration.** `gaia-reference` needs a network connection.
+   `flux-calibrate` needs the extra `fluxcal`. The default release is Gaia
+   DR4, with the XP spectra from the VOParquet archive of ESA. For DR3, give
+   `--release dr3`.
 
    ```bash
    specforge gaia-reference reduced/20261126 --out gaia/20261126 --xp
@@ -142,7 +154,8 @@ full 28-exposure night completes in ~3 h 03 min. In batch jobs that set
    specforge archive reduced/* --db spectra.sqlite
    ```
 
-6. **Compare two reductions** (scientific comparison or native vs. L1 / DR0):
+6. **Compare two reductions**, for a scientific comparison or for native
+   products against L1 or DR0 products.
 
    ```bash
    specforge compare DIR_A DIR_B out.json
@@ -150,16 +163,17 @@ full 28-exposure night completes in ~3 h 03 min. In batch jobs that set
    python validation/compare_products.py DIR_A DIR_B --out report.json   # bit-identity check
    ```
 
-   `specforge compare` matches spectra by exposure and fiber and reports
+   `specforge compare` matches the spectra by exposure and fiber. It reports
    wavelength offsets, flux scales, flux-ratio structure, S/N ratios, sky
-   differences, valid-pixel agreement, and outlier lists. `--reader-b l1` reads
-   User-Manual L1 containers (including official DR0 L1 products).
+   differences, valid-pixel agreement and outlier lists. `--reader-b l1` reads
+   User-Manual L1 containers, also the official DR0 L1 products.
 
 ## Products
 
 ### Native working product (`<arm>_<frame>_fibers.fits`)
 
-One row per fiber; `<frame>` is the exposure start time (`20261127T051215`).
+The product has one row per fiber. `<frame>` is the start time of the exposure
+(`20261127T051215`).
 
 | Extension | Content |
 |---|---|
@@ -170,15 +184,16 @@ One row per fiber; `<frame>` is the exposure start time (`20261127T051215`).
 | `FLATERR` | Component of `ERR` shared across exposures of a field |
 | `ORDERS` | Fiber table: slit position, `TYPE` (`OBJECT`, `SKY`, `SIMCAL`, `UNUSED`), `ASSIGNED`, `QUALITY`, target name, RA/Dec, barycentric correction, raw and applied sky shift/scale/width, `sky_scale_profile`, `sky_scale_shape`, and `flux_scale` |
 
-Primary header keywords carry the raw header plus `HIERARCH SF <NAME>` QC
-values (`SF DRIFT_APPLIED_KMS`, `SF DRIFT_PAIR_ERR_KMS`, `SF DRIFT_SOURCE`,
-`SF SKY_SHIFT_PARTNER`, `SF SKY_SCALE_PARTNERS`, `SF SETUP_STATUS`, and fiber
-validity counts `SF N_OBJECT`, `SF VALID_OBJECT`, `SF CLEAN_OBJECT`).
+The primary header has the raw header and the QC values as
+`HIERARCH SF <NAME>`. Examples are `SF DRIFT_APPLIED_KMS`,
+`SF DRIFT_PAIR_ERR_KMS`, `SF DRIFT_SOURCE`, `SF SKY_SHIFT_PARTNER`,
+`SF SKY_SCALE_PARTNERS` and `SF SETUP_STATUS`. The fiber validity counts are
+`SF N_OBJECT`, `SF VALID_OBJECT` and `SF CLEAN_OBJECT`.
 
 ### Quality flags (`QUALITY`)
 
-A fiber spectrum is valid if bits 1-16 are all zero; 0 means valid with no
-warning.
+A fiber spectrum is valid if bits 1-16 are all zero. The value 0 is a valid
+spectrum with no warning.
 
 | Bit | Name | Meaning |
 |---|---|---|
@@ -191,42 +206,47 @@ warning.
 
 ### Level 1 container (`<spectrograph>_<frame>_L1.fits`)
 
-Implements Tables 2 and 3 of the 4MOST User Manual (issue 2.00):
-`SPECTRA_<ARM>`, `IVAR_<ARM>`, `SPECTRA_<ARM>_NOSS`, `IVAR_<ARM>_NOSS`,
-`SENSFUNC_<ARM>` for each arm, plus `FIBINFO`.
+The container has the layout of Tables 2 and 3 of the 4MOST User Manual
+(issue 2.00). Each arm has `SPECTRA_<ARM>`, `IVAR_<ARM>`, `SPECTRA_<ARM>_NOSS`,
+`IVAR_<ARM>_NOSS` and `SENSFUNC_<ARM>`. The container also has `FIBINFO`.
 
-* **Grid and units:** Linear vacuum wavelength grid (`CRVAL1`, `CDELT1`) in the
-  barycentric frame (`HELIO_COR`). Flux is in DU (electrons divided by mean arm
-  gain); `IVAR = 0` marks invalid pixels (resampling introduces adjacent-pixel
-  correlation not encoded in diagonal `IVAR`).
-* **Sensitivity (`SENSFUNC_<ARM>`):** Relative flux density per DU/s per pixel
-  (`erg s^-1 cm^-2 A^-1`) from Gaia XP calibrators (`FLUXCAL = 'GAIAXP'`,
-  `FLUXNSTR` stars), so `F_lambda = SPECTRA / EXPTIME * SENSFUNC`. Exposures
-  with fewer than 9 calibrators inherit the nearest exposure of the same
-  spectrograph (`FLUXFRAM`); without sensitivity inputs, `FLUXCAL = 'NONE'`.
-* **`FIBINFO`:** User-Manual columns plus `TYPE` and per-arm `QUALITY`.
-  `RMS_ARC` and `RESOLUTION` (LSF FWHM at arm center, Angstrom) come from
-  `calib/calib_<arm>.fits`. `TARGET_PRIORITY` and `OBJ_SRV` are absent from
-  public raw headers and left empty.
+* **Grid and units:** The wavelength grid is linear in vacuum wavelength
+  (`CRVAL1`, `CDELT1`), in the barycentric frame (`HELIO_COR`). The flux is in
+  DU: electrons divided by the mean gain of the arm. `IVAR = 0` marks invalid
+  pixels. The resampling makes adjacent pixels correlated. The diagonal
+  `IVAR` does not include this correlation.
+* **Sensitivity (`SENSFUNC_<ARM>`):** The extension gives the relative flux
+  density (`erg s^-1 cm^-2 A^-1`) per DU/s in one pixel. The calibrators are
+  Gaia XP stars (`FLUXCAL = 'GAIAXP'`, `FLUXNSTR` stars). Thus
+  `F_lambda = SPECTRA / EXPTIME * SENSFUNC`. An exposure with fewer than 9
+  calibrators uses the function of the nearest exposure of the same
+  spectrograph (`FLUXFRAM`). Without sensitivity inputs, `FLUXCAL = 'NONE'`.
+* **`FIBINFO`:** The table has the User-Manual columns except `TARGET_BIT`,
+  and also `TYPE` and the `QUALITY` of each arm. `RMS_ARC` and `RESOLUTION`
+  (LSF FWHM at the arm center, Angstrom) come from `calib/calib_<arm>.fits`.
+  The public raw headers do not give `TARGET_PRIORITY` or `OBJ_SRV`.
+  `TARGET_PRIORITY` is NaN.
 
 ## Validation and regression tools
 
-Run any tool from the repository root with `PYTHONPATH=src` (results are
-written outside the tracked tree). Exact commands for the full four-night
-report are in `docs/validation_4most.md` ("Reproduce").
+Run each tool from the repository root with `PYTHONPATH=src`. Write the
+results outside the tracked tree. `docs/validation_4most.md` ("Reproduce")
+gives the exact commands for the full four-night report.
 
 ### Real-exposure regression test
 
-`validation/reference/20261127.json` stores data digests and summary tolerances
-for all 153 single-exposure products of the reference night (`2026-11-27`):
+`validation/reference/20261127.json` stores the data digests and the summary
+values of all 153 single-exposure products of the reference night
+(`2026-11-27`).
 
 ```bash
 specforge nightly ROOT --since 2026-11-27 --until 2026-11-27 --nproc 6 --cores 24
 python validation/check_regression.py ROOT/reduced/20261127 --identical
 ```
 
-Without `--identical`, `check_regression.py` falls back to summary tolerances
-when numerical library builds differ in the last bit.
+Without `--identical`, `check_regression.py` compares the summary values with
+its tolerances when the digests differ. Different builds of the numerical
+libraries can change the last bit.
 
 ### Tool reference (`validation/` and `scripts/`)
 
@@ -249,8 +269,8 @@ when numerical library builds differ in the last bit.
 | `scripts/measure_fiber_gain.py`, `measure_detector_traps.py`, `measure_halo_regression.py` | Amplifier gain/read-noise, charge-trap scan, and two-pass halo regression measurements |
 | `scripts/build_arc_seed.py`, `build_halo_rows.py`, `build_*_linelist.py` | Builders for shipped calibration seeds, near-halo row tables, and public line lists |
 
-**4MOST ETC (`qmostetc`) environment:** `qmostetc` requires NumPy 1 and runs in
-a separate virtual environment:
+**4MOST ETC (`qmostetc`) environment:** `qmostetc` needs NumPy 1. Install and
+run it in a separate virtual environment.
 
 ```bash
 python -m venv venv_etc
@@ -263,9 +283,9 @@ venv_etc/bin/python validation/measure_snr_etc.py predict snr.csv --out snr_etc_
 
 ### Interactive pipeline walkthrough (`docs/showcase/`)
 
-Self-contained static page (13 JSON files and 17 PNG figures tracked in Git)
-illustrating one exposure through all 12 steps and the scorecard derived from
-`README.md` ("Targets") and the validation JSONs:
+A static page (13 JSON files and 17 PNG figures in Git) shows one exposure
+through all 12 steps. It also shows the scorecard, made from `README.md`
+("Targets") and the JSON files of the validation tools.
 
 ```bash
 # View locally
@@ -280,15 +300,16 @@ PYTHONPATH=src python scripts/build_showcase.py RAW_DIR REDUCED_DIR --out docs/s
     --fluxcal FLUXCAL_DIR ... --telluric telluric_*.json
 ```
 
-Verify the 8 internal consistency checks in `docs/showcase/data/meta.json`
-after rebuilding. The Pages workflow (`.github/workflows/pages.yml`) publishes
-`docs/showcase` at https://tingyuansen.github.io/specforge_4MOST/ after each
-push that changes it.
+After a rebuild, verify the 8 internal consistency checks in
+`docs/showcase/data/meta.json`. The Pages workflow
+(`.github/workflows/pages.yml`) publishes `docs/showcase` at
+https://tingyuansen.github.io/specforge_4MOST/ after each push to `main` that
+changes the page.
 
 ## Third-party components
 
-All software dependencies use open-source licenses compatible with
-BSD 3-Clause. No consortium pipeline code is used.
+All software dependencies have open-source licenses that are compatible with
+BSD 3-Clause. The package uses no code of the consortium pipeline.
 
 | Component | Role | License |
 |---|---|---|
@@ -301,6 +322,8 @@ BSD 3-Clause. No consortium pipeline code is used.
 | pytest, Ruff | Automated tests and linter (extra `test`) | MIT |
 | D3.js v7 | Browser figures in `docs/showcase/` | ISC |
 
-Shipped public line lists in `src/specforge/data/linelists/` use Lovis &
-Pepe (2007) and the NIST Atomic Spectra Database (ThAr), Hanuschik (2003)
-(night-sky emission), and public HITRAN line parameters (telluric bands).
+The ThAr list in `src/specforge/data/linelists/` uses Lovis & Pepe (2007),
+Redman, Nave & Sansonetti (2014) and the NIST Atomic Spectra Database. The
+night-sky list uses Hanuschik (2003). The telluric lists use public HITRAN
+line parameters. `README.md` ("Source data and credit") gives the full
+credits.

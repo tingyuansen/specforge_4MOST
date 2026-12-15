@@ -6,7 +6,7 @@ Usage::
         [--out halo_residuals.json]
 
 A fiber image has a faint halo, and the reduction takes the halo light of
-the neighbors from each fiber (``algorithms.md``, C2). If the halo model is
+the neighbors from each fiber (``algorithms.md``, B2). If the halo model is
 right, the light that stays in a sky fiber after the sky subtraction does
 not depend on the light of the fibers near it. For each sky fiber with
 ``QUALITY`` 0 of each product of ``ARM``, the script takes
