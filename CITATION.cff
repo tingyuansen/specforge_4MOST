@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use specforge, please cite it as below."
+message: "If you use specforge, please cite the paper below (preferred-citation)."
 title: "specforge: independent reduction of 4MOST raw frames to Level 1 spectra"
 authors:
   - family-names: Ting
@@ -14,3 +14,17 @@ keywords:
   - spectroscopy
   - data reduction
   - 4MOST
+preferred-citation:
+  type: article
+  status: preprint
+  authors:
+    - family-names: Ting
+      given-names: Yuan-Sen
+    - family-names: Saad
+      given-names: Serat M.
+  title: "Independent Verification of Public 4MOST Data and of the 4MOST Level 1 Products"
+  year: 2026
+  month: 12
+  doi: "10.48550/arXiv.2612.23084"
+  url: "https://arxiv.org/abs/2612.23084"
+  notes: "Submitted to the Research Notes of the AAS. arXiv:2612.23084."
