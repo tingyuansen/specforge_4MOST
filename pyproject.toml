@@ -43,6 +43,7 @@ specforge = "specforge.cli:main"
 Homepage = "https://github.com/tingyuansen/specforge_4MOST"
 Repository = "https://github.com/tingyuansen/specforge_4MOST"
 Showcase = "https://tingyuansen.github.io/specforge_4MOST/"
+Paper = "https://arxiv.org/abs/2612.23084"
 
 [tool.setuptools.dynamic]
 version = { attr = "specforge.__version__" }

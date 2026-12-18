@@ -13,6 +13,11 @@ master calibration or intermediate product with that pipeline.
 The package is in Python (NumPy, SciPy, Astropy, Numba). It needs no
 configuration files.
 
+The paper is Ting & Saad (2026),
+[arXiv:2612.23084](https://arxiv.org/abs/2612.23084), submitted to the
+Research Notes of the AAS. It describes the pipeline and the checks of the
+first public nights.
+
 ## Release 0.2.0 summary
 
 All products are provisional. The evaluation uses the four public bright-time
@@ -155,8 +160,30 @@ python validation/check_regression.py reduced/20261127 --identical
 
 ## License and citation
 
-The code is under the BSD 3-Clause license (`LICENSE`). To cite the package,
-use `CITATION.cff`. `docs/operations.md` lists the third-party open-source
+The code is under the BSD 3-Clause license (`LICENSE`). If you use
+specforge, please cite Ting & Saad (2026). `CITATION.cff` has the same
+information.
+
+```bibtex
+@ARTICLE{2026arXiv261223084T,
+       author = {{Ting}, Yuan-Sen and {Saad}, Serat M.},
+        title = "{Independent Verification of Public 4MOST Data and of the 4MOST Level 1 Products}",
+      journal = {arXiv e-prints},
+     keywords = {Instrumentation and Methods for Astrophysics, Astrophysics of Galaxies, Solar and Stellar Astrophysics},
+         year = 2026,
+        month = dec,
+          eid = {arXiv:2612.23084},
+        pages = {arXiv:2612.23084},
+          doi = {10.48550/arXiv.2612.23084},
+archivePrefix = {arXiv},
+       eprint = {2612.23084},
+ primaryClass = {astro-ph.IM},
+       adsurl = {https://scixplorer.org/abs/2026arXiv261223084T},
+      adsnote = {Provided by the SAO/NASA Astrophysics Data System}
+}
+```
+
+`docs/operations.md` lists the third-party open-source
 dependencies and their licenses. The data in this repository that come from
 other sources keep their own terms ("Source data and credit").
 

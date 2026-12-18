@@ -16,6 +16,8 @@
   change, the code used the result.
 
 ### Documentation
+* **The README and `CITATION.cff` cite the paper.** Ting & Saad (2026),
+  arXiv:2612.23084, submitted to the Research Notes of the AAS.
 * **`docs/algorithms.md` has two parts.** Part A gives the general steps and
   Part B the fiber steps, in the order of the reduction (B1 to B10). Old
   labels: C1, C2 and C3 are B1, B2 and B3. C10 is B4. C4, C5 and C6 are B5, B6
